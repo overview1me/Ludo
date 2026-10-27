@@ -15,10 +15,10 @@ app.use(express.static(path.join(__dirname, 'public')));
 const COLOR_ORDER = ['red', 'green', 'yellow', 'blue'];
 
 const PLAYER_CONFIG = {
-  red:    { startPos: 0,  homeEntryPos: 51 },
-  green:  { startPos: 13, homeEntryPos: 12 },
-  yellow: { startPos: 26, homeEntryPos: 25 },
-  blue:   { startPos: 39, homeEntryPos: 38 }
+  red:    { startPos: 0,  homeEntryPos: 50 },
+  green:  { startPos: 13, homeEntryPos: 11 },
+  yellow: { startPos: 26, homeEntryPos: 24 },
+  blue:   { startPos: 39, homeEntryPos: 37 }
 };
 
 const SAFE_POSITIONS = [0, 8, 13, 21, 26, 34, 39, 47];
@@ -42,7 +42,7 @@ function createInitialTokens(colors) {
     tokens[c] = Array.from({ length: 4 }, () => ({
       state: 'home',    // home | active | homeColumn | finished
       trackPos: -1,
-      homePos: -1
+      homePos: -1       // 0 to 4 in home column
     }));
   }
   return tokens;
@@ -57,105 +57,73 @@ function getStepsToHomeEntry(trackPos, homeEntryPos) {
 function getValidMoves(game, playerColor, diceValue) {
   const cfg = PLAYER_CONFIG[playerColor];
   const tokens = game.tokens[playerColor];
+  if (!tokens) return [];
   const moves = [];
 
   for (let i = 0; i < 4; i++) {
     const token = tokens[i];
 
     if (token.state === 'home') {
-      // Can only leave home with a 6
+      // Must roll 6 to bring token out to start square
       if (diceValue === 6) {
-        // Check if own token is already on start
-        const ownOnStart = tokens.some((t, idx) =>
-          idx !== i && t.state === 'active' && t.trackPos === cfg.startPos
-        );
-        if (!ownOnStart) {
-          moves.push({ tokenIndex: i, type: 'enter', targetTrackPos: cfg.startPos });
-        }
+        moves.push({ tokenIndex: i, type: 'enter', targetTrackPos: cfg.startPos });
       }
     } else if (token.state === 'active') {
       const stepsToEntry = getStepsToHomeEntry(token.trackPos, cfg.homeEntryPos);
 
       if (stepsToEntry === 0) {
-        // Token is AT the home entry position
-        const homePos = diceValue - 1;
-        if (homePos <= 5) {
-          // Check no own token at that home column pos
-          const ownInWay = tokens.some((t, idx) =>
-            idx !== i && t.state === 'homeColumn' && t.homePos === homePos
-          );
-          if (!ownInWay) {
-            moves.push({ tokenIndex: i, type: 'enterHome', homePos });
-          }
+        // Token is AT the home entry position on track
+        if (diceValue === 6) {
+          // Exactly 6 from entry reaches center (finish)
+          moves.push({ tokenIndex: i, type: 'finish' });
+        } else if (diceValue <= 5) {
+          // Enters home column (cells 0 to 4)
+          moves.push({ tokenIndex: i, type: 'enterHome', homePos: diceValue - 1 });
         }
       } else if (diceValue <= stepsToEntry) {
-        // Normal move on main track
+        // Moves along the main track
         const newTrackPos = (token.trackPos + diceValue) % 52;
-        // Check no own token at destination
-        const ownOnDest = tokens.some((t, idx) =>
-          idx !== i && t.state === 'active' && t.trackPos === newTrackPos
-        );
-        if (!ownOnDest) {
-          moves.push({ tokenIndex: i, type: 'move', targetTrackPos: newTrackPos });
-        }
+        moves.push({ tokenIndex: i, type: 'move', targetTrackPos: newTrackPos });
       } else {
-        // Passes home entry, enters home column
-        const homePos = diceValue - stepsToEntry - 1;
-        if (homePos <= 5) {
-          const ownInWay = tokens.some((t, idx) =>
-            idx !== i && t.state === 'homeColumn' && t.homePos === homePos
-          );
-          if (!ownInWay) {
-            moves.push({ tokenIndex: i, type: 'enterHome', homePos });
-          }
+        // Steps beyond the entry position into the home column
+        const rem = diceValue - stepsToEntry; // 1 to 5 steps into home
+        if (rem === 6) {
+          moves.push({ tokenIndex: i, type: 'finish' });
+        } else if (rem <= 5) {
+          moves.push({ tokenIndex: i, type: 'enterHome', homePos: rem - 1 });
         }
+        // If rem > 6, overshoot (cannot move)
       }
     } else if (token.state === 'homeColumn') {
       const newHomePos = token.homePos + diceValue;
-      if (newHomePos <= 5) {
-        const ownInWay = tokens.some((t, idx) =>
-          idx !== i && t.state === 'homeColumn' && t.homePos === newHomePos
-        );
-        if (!ownInWay) {
-          moves.push({ tokenIndex: i, type: 'homeMove', homePos: newHomePos });
-        }
-      } else if (newHomePos === 6) {
-        // Exact roll to finish!
-        // Note: homePos 0-5 are the 6 home column cells. Position 6 = center (finished)
-        // Actually, home column has positions 0-5. Reaching position 5 is the last cell.
-        // To "finish", the token needs to move PAST position 5, i.e., land exactly on 6.
-        // But in standard Ludo, the center is the 6th cell (index 5). Landing on it means finished.
-        // Let me re-think: positions 0-5 are the 6 home column cells. The last one (5) is adjacent
-        // to the center triangle. Moving to position 5 means you're in the last home column cell.
-        // Some versions say you need to land EXACTLY to finish (reach the center).
-        // I'll treat it as: reaching homePos 5 means finished (entering center).
-        // Actually, more commonly: the home column has 5 cells (0-4), and reaching position 5 means
-        // you've entered the center (finished). OR: 6 cells (0-5), reaching 5 is in the column,
-        // and you need one more exact step to finish.
-        // I'll go with: 6 cells (0-5) in home column. If homePos would be 6, that means finished.
-        // But we already handle homePos <= 5 for normal moves. So if newHomePos === 6:
+      if (newHomePos < 5) {
+        // Advances along home column (indices 0..4)
+        moves.push({ tokenIndex: i, type: 'homeMove', homePos: newHomePos });
+      } else if (newHomePos === 5) {
+        // Exact roll to finish into the center triangle!
         moves.push({ tokenIndex: i, type: 'finish' });
       }
-      // If newHomePos > 6, can't move (overshoot)
+      // If newHomePos > 5, overshoot (cannot move)
     }
-    // finished tokens can't move
   }
 
   return moves;
 }
 
 function checkCapture(game, playerColor, trackPos) {
-  // Check if landing on this position captures an opponent
+  // Safe positions cannot have captures
   if (SAFE_POSITIONS.includes(trackPos)) return null;
 
   for (const color of COLOR_ORDER) {
     if (color === playerColor) continue;
     const tokens = game.tokens[color];
+    if (!tokens) continue;
     for (let i = 0; i < 4; i++) {
       if (tokens[i].state === 'active' && tokens[i].trackPos === trackPos) {
-        // Capture! Send opponent token home
+        // Capture! Send opponent token back to their home base
         tokens[i].state = 'home';
         tokens[i].trackPos = -1;
+        tokens[i].homePos = -1;
         return { color, tokenIndex: i };
       }
     }
@@ -164,13 +132,14 @@ function checkCapture(game, playerColor, trackPos) {
 }
 
 function checkPlayerFinished(game, playerColor) {
-  return game.tokens[playerColor].every(t => t.state === 'finished');
+  return game.tokens[playerColor] && game.tokens[playerColor].every(t => t.state === 'finished');
 }
 
 function executeMove(game, playerColor, move) {
   const tokens = game.tokens[playerColor];
   const token = tokens[move.tokenIndex];
   let captured = null;
+  let tokenFinished = false;
 
   switch (move.type) {
     case 'enter':
@@ -199,17 +168,20 @@ function executeMove(game, playerColor, move) {
       token.state = 'finished';
       token.trackPos = -1;
       token.homePos = -1;
+      tokenFinished = true;
       break;
   }
 
-  return { captured, finished: checkPlayerFinished(game, playerColor) };
+  return {
+    captured,
+    tokenFinished,
+    allFinished: checkPlayerFinished(game, playerColor)
+  };
 }
 
 function advanceTurn(game) {
-  // Move to next active player
   const numPlayers = game.players.length;
   let next = (game.currentPlayerIndex + 1) % numPlayers;
-  // Skip finished players
   let attempts = 0;
   while (game.winners.includes(game.players[next].color) && attempts < numPlayers) {
     next = (next + 1) % numPlayers;
@@ -221,38 +193,239 @@ function advanceTurn(game) {
   game.consecutiveSixes = 0;
 }
 
+// ─── Bot AI ─────────────────────────────────────────────────
+
+function scheduleBotTurnIfNeeded(room) {
+  if (!room.gameStarted || room.gameOver) return;
+  const currentPlayer = room.players[room.currentPlayerIndex];
+  if (!currentPlayer || !currentPlayer.isBot) return;
+
+  setTimeout(() => {
+    // Check if room and turn still valid
+    if (!room.gameStarted || room.gameOver) return;
+    if (room.players[room.currentPlayerIndex]?.id !== currentPlayer.id) return;
+    if (room.diceRolled) return;
+
+    // Roll dice for bot
+    handleRollDice(room, currentPlayer);
+  }, 900);
+}
+
+function selectBestBotMove(moves, tokens, cfg) {
+  if (moves.length === 1) return moves[0];
+
+  // Scoring heuristic:
+  // 1. Finish token = +100
+  // 2. Capture opponent = +80
+  // 3. Leave home base on 6 = +50
+  // 4. Enter home column = +40
+  // 5. Land on safe spot = +30
+  // 6. Advance token closest to home = +distance
+  let bestScore = -Infinity;
+  let bestMove = moves[0];
+
+  for (const move of moves) {
+    let score = 0;
+    if (move.type === 'finish') {
+      score += 100;
+    } else if (move.type === 'enter') {
+      score += 50;
+    } else if (move.type === 'enterHome') {
+      score += 40;
+    } else if (move.type === 'homeMove') {
+      score += 35 + move.homePos;
+    } else if (move.type === 'move') {
+      if (SAFE_POSITIONS.includes(move.targetTrackPos)) score += 30;
+      // Distance moved closer to home
+      const dist = (move.targetTrackPos - cfg.startPos + 52) % 52;
+      score += dist * 0.5;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestMove = move;
+    }
+  }
+
+  return bestMove;
+}
+
+function handleRollDice(room, currentPlayer) {
+  const diceValue = Math.floor(Math.random() * 6) + 1;
+  room.diceValue = diceValue;
+  room.diceRolled = true;
+
+  if (diceValue === 6) {
+    room.consecutiveSixes++;
+    if (room.consecutiveSixes >= 3) {
+      io.in(room.code).emit('diceRolled', {
+        diceValue,
+        playerId: currentPlayer.id,
+        playerColor: currentPlayer.color
+      });
+      io.in(room.code).emit('turnLost', {
+        playerColor: currentPlayer.color,
+        reason: 'Three consecutive sixes! Turn lost.'
+      });
+      advanceTurn(room);
+      io.in(room.code).emit('turnChanged', {
+        currentPlayerIndex: room.currentPlayerIndex,
+        currentPlayer: room.players[room.currentPlayerIndex]
+      });
+      scheduleBotTurnIfNeeded(room);
+      return;
+    }
+  } else {
+    room.consecutiveSixes = 0;
+  }
+
+  const validMoves = getValidMoves(room, currentPlayer.color, diceValue);
+
+  io.in(room.code).emit('diceRolled', {
+    diceValue,
+    playerId: currentPlayer.id,
+    playerColor: currentPlayer.color
+  });
+
+  if (validMoves.length === 0) {
+    setTimeout(() => {
+      io.in(room.code).emit('noMoves', { playerColor: currentPlayer.color });
+      if (diceValue !== 6) {
+        advanceTurn(room);
+      } else {
+        // 6 with no moves still keeps the turn
+        room.diceRolled = false;
+        room.diceValue = null;
+      }
+      io.in(room.code).emit('turnChanged', {
+        currentPlayerIndex: room.currentPlayerIndex,
+        currentPlayer: room.players[room.currentPlayerIndex]
+      });
+      scheduleBotTurnIfNeeded(room);
+    }, 1000);
+  } else if (currentPlayer.isBot) {
+    // Bot decides move
+    setTimeout(() => {
+      const bestMove = selectBestBotMove(validMoves, room.tokens[currentPlayer.color], PLAYER_CONFIG[currentPlayer.color]);
+      handleMoveToken(room, currentPlayer, bestMove.tokenIndex);
+    }, 800);
+  } else if (validMoves.length === 1) {
+    // Only 1 valid move -> auto-move
+    const sock = io.sockets.sockets.get(currentPlayer.id);
+    if (sock) sock.emit('validMoves', { moves: validMoves, autoMove: true });
+  } else {
+    // Multiple options -> prompt player
+    const sock = io.sockets.sockets.get(currentPlayer.id);
+    if (sock) sock.emit('validMoves', { moves: validMoves, autoMove: false });
+  }
+}
+
+function handleMoveToken(room, currentPlayer, tokenIndex) {
+  const validMoves = getValidMoves(room, currentPlayer.color, room.diceValue);
+  const move = validMoves.find(m => m.tokenIndex === tokenIndex);
+  if (!move) return;
+
+  const result = executeMove(room, currentPlayer.color, move);
+
+  io.in(room.code).emit('tokenMoved', {
+    playerColor: currentPlayer.color,
+    move,
+    tokens: room.tokens,
+    captured: result.captured,
+    tokenFinished: result.tokenFinished
+  });
+
+  if (result.captured) {
+    io.in(room.code).emit('tokenCaptured', {
+      capturedColor: result.captured.color,
+      capturedTokenIndex: result.captured.tokenIndex,
+      byColor: currentPlayer.color
+    });
+  }
+
+  if (result.allFinished) {
+    room.winners.push(currentPlayer.color);
+    io.in(room.code).emit('playerFinished', {
+      playerColor: currentPlayer.color,
+      playerName: currentPlayer.name,
+      rank: room.winners.length
+    });
+
+    const activePlayers = room.players.filter(p => !room.winners.includes(p.color));
+    if (activePlayers.length <= 1) {
+      if (activePlayers.length === 1) {
+        room.winners.push(activePlayers[0].color);
+      }
+      room.gameOver = true;
+      io.in(room.code).emit('gameOver', { winners: room.winners, players: room.players });
+      return;
+    }
+  }
+
+  // Bonus roll conditions in standard Ludo:
+  // 1. Rolled a 6
+  // 2. Captured an opponent token
+  // 3. Reached home with a token
+  const gotExtraTurn = (room.diceValue === 6 || result.captured !== null || result.tokenFinished) && !result.allFinished;
+
+  if (gotExtraTurn) {
+    room.diceRolled = false;
+    room.diceValue = null;
+    let reason = 'Rolled a 6! Roll again.';
+    if (result.captured) reason = 'Captured an opponent! Bonus roll.';
+    else if (result.tokenFinished) reason = 'Reached Home! Bonus roll.';
+
+    io.in(room.code).emit('extraTurn', {
+      playerColor: currentPlayer.color,
+      reason
+    });
+    io.in(room.code).emit('turnChanged', {
+      currentPlayerIndex: room.currentPlayerIndex,
+      currentPlayer: room.players[room.currentPlayerIndex]
+    });
+  } else {
+    advanceTurn(room);
+    io.in(room.code).emit('turnChanged', {
+      currentPlayerIndex: room.currentPlayerIndex,
+      currentPlayer: room.players[room.currentPlayerIndex]
+    });
+  }
+
+  scheduleBotTurnIfNeeded(room);
+}
+
 // ─── Socket.IO Handler ─────────────────────────────────────
 
 io.on('connection', (socket) => {
-  console.log(`Connected: ${socket.id}`);
-
   socket.on('createRoom', ({ playerName }) => {
+    const name = (playerName || 'Player 1').trim().slice(0, 15);
     const roomCode = generateRoomCode();
     const room = {
       code: roomCode,
       hostId: socket.id,
-      players: [{ id: socket.id, name: playerName, color: 'red' }],
+      players: [{ id: socket.id, name, color: 'red', isBot: false }],
       tokens: {},
       currentPlayerIndex: 0,
       diceValue: null,
       diceRolled: false,
       consecutiveSixes: 0,
       gameStarted: false,
+      gameOver: false,
       winners: []
     };
     rooms.set(roomCode, room);
     socket.join(roomCode);
     socket.roomCode = roomCode;
+
     socket.emit('roomCreated', {
       roomCode,
       playerId: socket.id,
       players: room.players
     });
-    console.log(`Room ${roomCode} created by ${playerName}`);
   });
 
   socket.on('joinRoom', ({ roomCode, playerName }) => {
-    const code = roomCode.toUpperCase().trim();
+    const code = (roomCode || '').toUpperCase().trim();
     const room = rooms.get(code);
 
     if (!room) {
@@ -272,8 +445,9 @@ io.on('connection', (socket) => {
       return;
     }
 
+    const name = (playerName || `Player ${room.players.length + 1}`).trim().slice(0, 15);
     const color = COLOR_ORDER[room.players.length];
-    room.players.push({ id: socket.id, name: playerName, color });
+    room.players.push({ id: socket.id, name, color, isBot: false });
     socket.join(code);
     socket.roomCode = code;
 
@@ -282,25 +456,54 @@ io.on('connection', (socket) => {
       playerId: socket.id,
       players: room.players
     });
-    socket.to(code).emit('playerJoined', { players: room.players });
-    console.log(`${playerName} joined room ${code} as ${color}`);
+    io.in(code).emit('playerJoined', { players: room.players });
+  });
+
+  socket.on('addBot', () => {
+    const room = rooms.get(socket.roomCode);
+    if (!room || room.hostId !== socket.id || room.gameStarted || room.players.length >= 4) return;
+
+    const botNumber = room.players.filter(p => p.isBot).length + 1;
+    const color = COLOR_ORDER[room.players.length];
+    const botId = `bot_${Date.now()}_${botNumber}`;
+    room.players.push({
+      id: botId,
+      name: `Bot ${botNumber} 🤖`,
+      color,
+      isBot: true
+    });
+
+    io.in(room.code).emit('playerJoined', { players: room.players });
+  });
+
+  socket.on('removeBot', () => {
+    const room = rooms.get(socket.roomCode);
+    if (!room || room.hostId !== socket.id || room.gameStarted) return;
+
+    const lastBotIdx = room.players.map(p => p.isBot).lastIndexOf(true);
+    if (lastBotIdx !== -1) {
+      room.players.splice(lastBotIdx, 1);
+      // Re-assign colors
+      room.players.forEach((p, idx) => { p.color = COLOR_ORDER[idx]; });
+      io.in(room.code).emit('playerJoined', { players: room.players });
+    }
   });
 
   socket.on('startGame', () => {
     const room = rooms.get(socket.roomCode);
-    if (!room) return;
-    if (room.hostId !== socket.id) {
+    if (!room || room.hostId !== socket.id) {
       socket.emit('error', { message: 'Only the host can start the game.' });
       return;
     }
     if (room.players.length < 2) {
-      socket.emit('error', { message: 'Need at least 2 players to start.' });
+      socket.emit('error', { message: 'Need at least 2 players (or add Bots) to start.' });
       return;
     }
 
     const activeColors = room.players.map(p => p.color);
     room.tokens = createInitialTokens(activeColors);
     room.gameStarted = true;
+    room.gameOver = false;
     room.currentPlayerIndex = 0;
     room.diceRolled = false;
     room.winners = [];
@@ -310,12 +513,13 @@ io.on('connection', (socket) => {
       tokens: room.tokens,
       currentPlayerIndex: room.currentPlayerIndex
     });
-    console.log(`Game started in room ${socket.roomCode}`);
+
+    scheduleBotTurnIfNeeded(room);
   });
 
   socket.on('rollDice', () => {
     const room = rooms.get(socket.roomCode);
-    if (!room || !room.gameStarted) return;
+    if (!room || !room.gameStarted || room.gameOver) return;
 
     const currentPlayer = room.players[room.currentPlayerIndex];
     if (currentPlayer.id !== socket.id) {
@@ -327,141 +531,18 @@ io.on('connection', (socket) => {
       return;
     }
 
-    const diceValue = Math.floor(Math.random() * 6) + 1;
-    room.diceValue = diceValue;
-    room.diceRolled = true;
-
-    // Check for 3 consecutive sixes
-    if (diceValue === 6) {
-      room.consecutiveSixes++;
-      if (room.consecutiveSixes >= 3) {
-        // Three sixes in a row - turn is lost
-        io.in(socket.roomCode).emit('diceRolled', {
-          diceValue,
-          playerId: socket.id,
-          playerColor: currentPlayer.color
-        });
-        io.in(socket.roomCode).emit('turnLost', {
-          playerColor: currentPlayer.color,
-          reason: 'Three consecutive sixes! Turn lost.'
-        });
-        advanceTurn(room);
-        io.in(socket.roomCode).emit('turnChanged', {
-          currentPlayerIndex: room.currentPlayerIndex,
-          currentPlayer: room.players[room.currentPlayerIndex]
-        });
-        return;
-      }
-    } else {
-      room.consecutiveSixes = 0;
-    }
-
-    // Get valid moves
-    const validMoves = getValidMoves(room, currentPlayer.color, diceValue);
-
-    io.in(socket.roomCode).emit('diceRolled', {
-      diceValue,
-      playerId: socket.id,
-      playerColor: currentPlayer.color
-    });
-
-    if (validMoves.length === 0) {
-      // No valid moves, pass turn
-      setTimeout(() => {
-        io.in(socket.roomCode).emit('noMoves', { playerColor: currentPlayer.color });
-        if (diceValue !== 6) {
-          advanceTurn(room);
-        } else {
-          // Got a 6 but no moves, still gets another roll
-          room.diceRolled = false;
-          room.diceValue = null;
-        }
-        io.in(socket.roomCode).emit('turnChanged', {
-          currentPlayerIndex: room.currentPlayerIndex,
-          currentPlayer: room.players[room.currentPlayerIndex]
-        });
-      }, 1000);
-    } else if (validMoves.length === 1) {
-      // Auto-move if only one option
-      socket.emit('validMoves', { moves: validMoves, autoMove: true });
-    } else {
-      // Let player choose
-      socket.emit('validMoves', { moves: validMoves, autoMove: false });
-    }
+    handleRollDice(room, currentPlayer);
   });
 
   socket.on('moveToken', ({ tokenIndex }) => {
     const room = rooms.get(socket.roomCode);
-    if (!room || !room.gameStarted) return;
+    if (!room || !room.gameStarted || room.gameOver) return;
 
     const currentPlayer = room.players[room.currentPlayerIndex];
     if (currentPlayer.id !== socket.id) return;
     if (!room.diceRolled) return;
 
-    const validMoves = getValidMoves(room, currentPlayer.color, room.diceValue);
-    const move = validMoves.find(m => m.tokenIndex === tokenIndex);
-    if (!move) {
-      socket.emit('error', { message: 'Invalid move.' });
-      return;
-    }
-
-    const result = executeMove(room, currentPlayer.color, move);
-
-    io.in(socket.roomCode).emit('tokenMoved', {
-      playerColor: currentPlayer.color,
-      move,
-      tokens: room.tokens,
-      captured: result.captured
-    });
-
-    if (result.captured) {
-      io.in(socket.roomCode).emit('tokenCaptured', {
-        capturedColor: result.captured.color,
-        capturedTokenIndex: result.captured.tokenIndex,
-        byColor: currentPlayer.color
-      });
-    }
-
-    if (result.finished) {
-      room.winners.push(currentPlayer.color);
-      io.in(socket.roomCode).emit('playerFinished', {
-        playerColor: currentPlayer.color,
-        playerName: currentPlayer.name,
-        rank: room.winners.length
-      });
-
-      // Check if game is over (only 1 player left)
-      const activePlayers = room.players.filter(p => !room.winners.includes(p.color));
-      if (activePlayers.length <= 1) {
-        if (activePlayers.length === 1) {
-          room.winners.push(activePlayers[0].color);
-        }
-        io.in(socket.roomCode).emit('gameOver', { winners: room.winners, players: room.players });
-        return;
-      }
-    }
-
-    // Determine next turn
-    const gotExtraTurn = room.diceValue === 6 || result.captured !== null;
-    if (gotExtraTurn && !result.finished) {
-      // Extra turn for rolling 6 or capturing
-      room.diceRolled = false;
-      room.diceValue = null;
-      io.in(socket.roomCode).emit('extraTurn', {
-        playerColor: currentPlayer.color,
-        reason: result.captured ? 'Captured opponent! Roll again.' : 'Rolled a 6! Roll again.'
-      });
-      io.in(socket.roomCode).emit('turnChanged', {
-        currentPlayerIndex: room.currentPlayerIndex,
-        currentPlayer: room.players[room.currentPlayerIndex]
-      });
-    } else {
-      advanceTurn(room);
-      io.in(socket.roomCode).emit('turnChanged', {
-        currentPlayerIndex: room.currentPlayerIndex,
-        currentPlayer: room.players[room.currentPlayerIndex]
-      });
-    }
+    handleMoveToken(room, currentPlayer, tokenIndex);
   });
 
   socket.on('chatMessage', ({ message }) => {
@@ -473,12 +554,11 @@ io.on('connection', (socket) => {
     io.in(socket.roomCode).emit('chatMessage', {
       playerName: player.name,
       playerColor: player.color,
-      message: message.slice(0, 200)
+      message: (message || '').slice(0, 200)
     });
   });
 
   socket.on('disconnect', () => {
-    console.log(`Disconnected: ${socket.id}`);
     const roomCode = socket.roomCode;
     if (!roomCode) return;
     const room = rooms.get(roomCode);
@@ -486,27 +566,25 @@ io.on('connection', (socket) => {
 
     const playerIndex = room.players.findIndex(p => p.id === socket.id);
     if (playerIndex === -1) return;
-
     const player = room.players[playerIndex];
 
     if (!room.gameStarted) {
-      // Remove player from lobby
       room.players.splice(playerIndex, 1);
-      if (room.players.length === 0) {
+      if (room.players.length === 0 || room.players.every(p => p.isBot)) {
         rooms.delete(roomCode);
-        console.log(`Room ${roomCode} deleted (empty)`);
       } else {
-        // Reassign host if needed
         if (room.hostId === socket.id) {
-          room.hostId = room.players[0].id;
+          const firstHuman = room.players.find(p => !p.isBot);
+          room.hostId = firstHuman ? firstHuman.id : room.players[0].id;
         }
+        // Re-assign colors
+        room.players.forEach((p, idx) => { p.color = COLOR_ORDER[idx]; });
         io.in(roomCode).emit('playerLeft', {
           players: room.players,
           leftPlayer: player.name
         });
       }
     } else {
-      // During game: mark as disconnected but keep in game
       player.disconnected = true;
       io.in(roomCode).emit('playerDisconnected', {
         playerName: player.name,
@@ -514,23 +592,24 @@ io.on('connection', (socket) => {
         players: room.players
       });
 
-      // If it was their turn, skip to next
       if (room.players[room.currentPlayerIndex]?.id === socket.id) {
         advanceTurn(room);
         io.in(roomCode).emit('turnChanged', {
           currentPlayerIndex: room.currentPlayerIndex,
           currentPlayer: room.players[room.currentPlayerIndex]
         });
+        scheduleBotTurnIfNeeded(room);
       }
 
-      // Clean up if all disconnected
-      if (room.players.every(p => p.disconnected)) {
+      if (room.players.every(p => p.disconnected || p.isBot)) {
         rooms.delete(roomCode);
-        console.log(`Room ${roomCode} deleted (all disconnected)`);
       }
     }
   });
 });
+
+// ─── Health check for cloud deployment ─────────────────────
+app.get('/health', (req, res) => res.json({ status: 'ok', time: new Date() }));
 
 // ─── Start Server ───────────────────────────────────────────
 const PORT = process.env.PORT || 3000;

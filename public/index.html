@@ -3,91 +3,156 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Ludo – Multiplayer</title>
+  <title>Ludo Multiplayer – Play Online with Friends</title>
   <link rel="stylesheet" href="style.css">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎲</text></svg>">
 </head>
 <body>
 
+<!-- Header Bar -->
+<header class="top-nav">
+  <div class="logo">
+    <span class="logo-dice">🎲</span>
+    <span class="logo-text">Ludo Online</span>
+  </div>
+  <div class="nav-actions">
+    <button id="soundToggleBtn" class="icon-btn" title="Toggle Sound" onclick="toggleSound()">🔊</button>
+  </div>
+</header>
+
 <!-- ───── Landing Screen ───── -->
 <div id="landing" class="screen active">
   <div class="landing-container">
-    <h1>🎲 Ludo</h1>
-    <p class="subtitle">Classic Board Game · Multiplayer Online</p>
+    <div class="hero-dice">🎲</div>
+    <h1>Ludo Club</h1>
+    <p class="subtitle">Real-Time Multiplayer (2–4 Players)</p>
 
-    <div class="input-group">
-      <label for="playerName">Your Name</label>
-      <input type="text" id="playerName" placeholder="Enter your name" maxlength="15" autocomplete="off">
-    </div>
+    <div class="card">
+      <div class="input-group">
+        <label for="playerName">Your Name</label>
+        <input type="text" id="playerName" placeholder="Enter your nickname" maxlength="15" autocomplete="off">
+      </div>
 
-    <div class="btn-row">
-      <button id="btnCreate" class="btn btn-primary" onclick="createRoom()">Create Room</button>
-    </div>
+      <button id="btnCreate" class="btn btn-primary btn-block" onclick="createRoom()">
+        ➕ Create New Room
+      </button>
 
-    <div class="divider"><span>or join an existing room</span></div>
+      <div class="divider"><span>OR JOIN ROOM</span></div>
 
-    <div class="input-group">
-      <label for="roomCodeInput">Room Code</label>
-      <input type="text" id="roomCodeInput" placeholder="e.g. ABC12" maxlength="5" autocomplete="off" style="text-transform:uppercase">
-    </div>
-    <div class="btn-row">
-      <button id="btnJoin" class="btn btn-secondary" onclick="joinRoom()">Join Room</button>
+      <div class="input-group">
+        <label for="roomCodeInput">5-Letter Room Code</label>
+        <input type="text" id="roomCodeInput" placeholder="e.g. ABCDE" maxlength="5" autocomplete="off" style="text-transform:uppercase">
+      </div>
+
+      <button id="btnJoin" class="btn btn-secondary btn-block" onclick="joinRoom()">
+        🚀 Join Game
+      </button>
     </div>
 
     <p id="landingError" class="error-msg"></p>
+
+    <div class="features-pill">
+      <span>✨ 2–4 Players</span> · <span>🤖 Bot Support</span> · <span>⚡ Live Sync</span>
+    </div>
   </div>
 </div>
 
 <!-- ───── Lobby Screen ───── -->
 <div id="lobby" class="screen">
   <div class="lobby-container">
-    <h2>Room: <span id="lobbyRoomCode" class="room-code"></span></h2>
-    <p class="lobby-hint">Share this code with friends to join!</p>
+    <div class="lobby-header">
+      <span class="badge">GAME LOBBY</span>
+      <h2>Room Code: <span id="lobbyRoomCode" class="room-code"></span></h2>
+      <p class="lobby-hint">Share this code or link with your friends to play together!</p>
+      
+      <div class="share-row">
+        <button id="btnCopyLink" class="btn btn-share" onclick="copyInviteLink()">
+          📋 Copy Invite Link
+        </button>
+      </div>
+    </div>
 
-    <div id="playerList" class="player-list"></div>
+    <div class="card lobby-card">
+      <div class="lobby-card-title">
+        <span>Players (<span id="playerCount">1</span>/4)</span>
+      </div>
+      <div id="playerList" class="player-list"></div>
 
-    <button id="btnStart" class="btn btn-primary" onclick="startGame()" style="display:none">
-      Start Game
-    </button>
-    <p class="lobby-hint" id="waitingMsg">Waiting for host to start...</p>
+      <!-- Host Controls -->
+      <div id="hostControls" class="host-controls" style="display:none">
+        <div class="bot-actions">
+          <button id="btnAddBot" class="btn btn-outline" onclick="addBot()">🤖 Add Bot</button>
+          <button id="btnRemoveBot" class="btn btn-outline" onclick="removeBot()">➖ Remove Bot</button>
+        </div>
+
+        <button id="btnStart" class="btn btn-primary btn-block btn-lg" onclick="startGame()">
+          ▶ Start Game
+        </button>
+      </div>
+
+      <p class="lobby-hint" id="waitingMsg">Waiting for the room host to start...</p>
+    </div>
   </div>
 </div>
 
 <!-- ───── Game Screen ───── -->
 <div id="game" class="screen">
   <div class="game-layout">
-    <!-- Left sidebar: info & chat -->
-    <div class="game-sidebar">
-      <div class="room-info">
-        Room: <span id="gameRoomCode" class="room-code"></span>
+    
+    <!-- Top Bar for Game Info on Mobile / Desktop -->
+    <div class="game-header-bar">
+      <div class="game-room-pill">
+        Room: <strong id="gameRoomCode"></strong>
       </div>
-
-      <div id="gamePlayerList" class="game-player-list"></div>
-
-      <div id="turnIndicator" class="turn-indicator"></div>
-
-      <!-- Dice area -->
-      <div class="dice-area">
-        <div id="diceDisplay" class="dice">?</div>
-        <button id="btnRoll" class="btn btn-dice" onclick="rollDice()">Roll Dice</button>
-      </div>
-
-      <div id="gameMessage" class="game-message"></div>
-
-      <!-- Chat -->
-      <div class="chat-box">
-        <div id="chatMessages" class="chat-messages"></div>
-        <div class="chat-input-row">
-          <input type="text" id="chatInput" placeholder="Type a message..." maxlength="200"
-                 onkeydown="if(event.key==='Enter')sendChat()">
-          <button class="btn btn-sm" onclick="sendChat()">Send</button>
-        </div>
+      <div id="turnBanner" class="turn-banner">
+        <span id="turnText">Waiting...</span>
       </div>
     </div>
 
-    <!-- Board -->
-    <div class="board-wrapper">
-      <canvas id="boardCanvas"></canvas>
+    <!-- Main Game Area -->
+    <div class="game-main-content">
+      
+      <!-- Board Canvas Container -->
+      <div class="board-wrapper">
+        <canvas id="boardCanvas"></canvas>
+      </div>
+
+      <!-- Side / Bottom Control Panel -->
+      <div class="game-sidebar">
+        
+        <!-- Player Cards -->
+        <div class="panel-section">
+          <div class="section-title">Players</div>
+          <div id="gamePlayerList" class="game-player-list"></div>
+        </div>
+
+        <!-- Dice & Actions Panel -->
+        <div class="panel-section dice-section">
+          <div class="dice-wrapper">
+            <div id="diceDisplay" class="dice-3d" onclick="rollDice()" title="Click to Roll!">
+              <div class="dice-face face-front" id="dicePips">
+                <span class="pip pip-center"></span>
+              </div>
+            </div>
+          </div>
+          <button id="btnRoll" class="btn btn-dice" onclick="rollDice()">
+            🎲 Roll Dice
+          </button>
+          <div id="gameMessage" class="game-message">Click Roll Dice to play!</div>
+        </div>
+
+        <!-- Live Chat -->
+        <div class="panel-section chat-section">
+          <div class="section-title">In-Game Chat</div>
+          <div id="chatMessages" class="chat-messages"></div>
+          <div class="chat-input-row">
+            <input type="text" id="chatInput" placeholder="Send a message..." maxlength="200"
+                   onkeydown="if(event.key==='Enter')sendChat()">
+            <button class="btn btn-sm btn-primary" onclick="sendChat()">Send</button>
+          </div>
+        </div>
+
+      </div>
     </div>
   </div>
 </div>
@@ -95,9 +160,12 @@
 <!-- ───── Game Over Overlay ───── -->
 <div id="gameOverOverlay" class="overlay" style="display:none">
   <div class="overlay-content">
-    <h2>🏆 Game Over!</h2>
-    <div id="gameOverResults"></div>
-    <button class="btn btn-primary" onclick="location.reload()">Play Again</button>
+    <div class="winner-trophy">🏆</div>
+    <h2>Match Finished!</h2>
+    <div id="gameOverResults" class="rankings-list"></div>
+    <button class="btn btn-primary btn-block btn-lg" onclick="location.reload()">
+      Play Again
+    </button>
   </div>
 </div>
 

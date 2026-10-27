@@ -1,27 +1,98 @@
 // ═══════════════════════════════════════════════════════════
-//  Ludo – Client-side Game Engine & Renderer
+//  Ludo Multiplayer – Client Engine & High-Res Renderer
 // ═══════════════════════════════════════════════════════════
 
 const socket = io();
 
-// ─── Board Data ─────────────────────────────────────────
+// ─── Sound System (Synthesized Web Audio API) ─────────────────
+let audioCtx = null;
+let soundEnabled = true;
+
+function initAudio() {
+  if (!audioCtx) {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (AudioContext) audioCtx = new AudioContext();
+  }
+}
+
+function playSound(type) {
+  if (!soundEnabled) return;
+  try {
+    initAudio();
+    if (!audioCtx) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+
+    const t = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    if (type === 'dice') {
+      // Dice rattle
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(140, t);
+      osc.frequency.exponentialRampToValueAtTime(320, t + 0.1);
+      osc.frequency.exponentialRampToValueAtTime(180, t + 0.2);
+      gain.gain.setValueAtTime(0.2, t);
+      gain.gain.exponentialRampToValueAtTime(0.01, t + 0.25);
+      osc.start(t);
+      osc.stop(t + 0.25);
+    } else if (type === 'move') {
+      // Token tap
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(440, t);
+      osc.frequency.exponentialRampToValueAtTime(660, t + 0.08);
+      gain.gain.setValueAtTime(0.25, t);
+      gain.gain.exponentialRampToValueAtTime(0.01, t + 0.1);
+      osc.start(t);
+      osc.stop(t + 0.1);
+    } else if (type === 'capture') {
+      // Capture whoosh
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(480, t);
+      osc.frequency.exponentialRampToValueAtTime(120, t + 0.25);
+      gain.gain.setValueAtTime(0.35, t);
+      gain.gain.exponentialRampToValueAtTime(0.01, t + 0.25);
+      osc.start(t);
+      osc.stop(t + 0.25);
+    } else if (type === 'win') {
+      // Victory fanfare
+      const notes = [261.63, 329.63, 392.00, 523.25];
+      notes.forEach((freq, idx) => {
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = 'triangle';
+        o.connect(g);
+        g.connect(audioCtx.destination);
+        o.frequency.setValueAtTime(freq, t + idx * 0.12);
+        g.gain.setValueAtTime(0.25, t + idx * 0.12);
+        g.gain.exponentialRampToValueAtTime(0.01, t + idx * 0.12 + 0.25);
+        o.start(t + idx * 0.12);
+        o.stop(t + idx * 0.12 + 0.25);
+      });
+    }
+  } catch (e) {
+    // Audio context not allowed or failed
+  }
+}
+
+function toggleSound() {
+  soundEnabled = !soundEnabled;
+  document.getElementById('soundToggleBtn').textContent = soundEnabled ? '🔊' : '🔇';
+}
+
+// ─── Colors & Board Geometry ─────────────────────────────────
 const COLOR_ORDER = ['red', 'green', 'yellow', 'blue'];
 
 const COLORS = {
-  red:    { hex: '#e74c3c', light: '#fadbd8', dark: '#c0392b' },
-  green:  { hex: '#27ae60', light: '#d5f5e3', dark: '#1e8449' },
-  yellow: { hex: '#f39c12', light: '#fef5d4', dark: '#d68910' },
-  blue:   { hex: '#2980b9', light: '#d4e6f1', dark: '#1f618d' }
+  red:    { hex: '#e74c3c', light: '#fadbd8', dark: '#c0392b', name: 'Red' },
+  green:  { hex: '#27ae60', light: '#d5f5e3', dark: '#1e8449', name: 'Green' },
+  yellow: { hex: '#f1c40f', light: '#fef5d4', dark: '#d68910', name: 'Yellow' },
+  blue:   { hex: '#2980b9', light: '#d4e6f1', dark: '#1f618d', name: 'Blue' }
 };
 
-const PLAYER_CONFIG = {
-  red:    { startPos: 0,  homeEntryPos: 51 },
-  green:  { startPos: 13, homeEntryPos: 12 },
-  yellow: { startPos: 26, homeEntryPos: 25 },
-  blue:   { startPos: 39, homeEntryPos: 38 }
-};
-
-// 52 cells on the main clockwise track   [col, row] on 15×15 grid
+// 52-cell clockwise outer track [col, row] on 15×15 grid
 const TRACK = [
   [1,6],[2,6],[3,6],[4,6],[5,6],                     // 0-4
   [6,5],[6,4],[6,3],[6,2],[6,1],[6,0],               // 5-10
@@ -37,36 +108,26 @@ const TRACK = [
   [0,7],[0,6]                                         // 50-51
 ];
 
-// Home columns (6 cells each, last cell is adjacent to center)
+// Home columns (5 cells each, leading into center)
 const HOME_PATHS = {
-  red:    [[1,7],[2,7],[3,7],[4,7],[5,7],[6,7]],
-  green:  [[7,1],[7,2],[7,3],[7,4],[7,5],[7,6]],
-  yellow: [[13,7],[12,7],[11,7],[10,7],[9,7],[8,7]],
-  blue:   [[7,13],[7,12],[7,11],[7,10],[7,9],[7,8]]
+  red:    [[1,7],[2,7],[3,7],[4,7],[5,7]],
+  green:  [[7,1],[7,2],[7,3],[7,4],[7,5]],
+  yellow: [[13,7],[12,7],[11,7],[10,7],[9,7]],
+  blue:   [[7,13],[7,12],[7,11],[7,10],[7,9]]
 };
 
-// Positions of 4 tokens inside each home base (fractional = centred in quadrant)
+// Centers of the 4 home token seats in each home base quadrant
 const HOME_BASES = {
-  red:    [[1.5,1.5],[3.5,1.5],[1.5,3.5],[3.5,3.5]],
-  green:  [[10.5,1.5],[12.5,1.5],[10.5,3.5],[12.5,3.5]],
-  yellow: [[10.5,10.5],[12.5,10.5],[10.5,12.5],[12.5,12.5]],
-  blue:   [[1.5,10.5],[3.5,10.5],[1.5,12.5],[3.5,12.5]]
+  red:    [[1.8, 1.8], [4.2, 1.8], [1.8, 4.2], [4.2, 4.2]],
+  green:  [[10.8, 1.8], [13.2, 1.8], [10.8, 4.2], [13.2, 4.2]],
+  yellow: [[10.8, 10.8], [13.2, 10.8], [10.8, 13.2], [13.2, 13.2]],
+  blue:   [[1.8, 10.8], [4.2, 10.8], [1.8, 13.2], [4.2, 13.2]]
 };
 
 const SAFE_POSITIONS = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
 const START_POSITIONS = { red: 0, green: 13, yellow: 26, blue: 39 };
 
-// Dice face dot patterns (positions in a 3×3 sub-grid, 0-indexed)
-const DICE_DOTS = {
-  1: [[1,1]],
-  2: [[0,2],[2,0]],
-  3: [[0,2],[1,1],[2,0]],
-  4: [[0,0],[0,2],[2,0],[2,2]],
-  5: [[0,0],[0,2],[1,1],[2,0],[2,2]],
-  6: [[0,0],[0,1],[0,2],[2,0],[2,1],[2,2]]
-};
-
-// ─── State ──────────────────────────────────────────────
+// ─── State ───────────────────────────────────────────────────
 let myId = null;
 let roomCode = null;
 let players = [];
@@ -76,24 +137,23 @@ let diceValue = null;
 let validMoves = [];
 let isMyTurn = false;
 let gameStarted = false;
-let selectedToken = -1;
-let hoveredCell = null;
 
-// Canvas
+// High-DPI Canvas
 const canvas = document.getElementById('boardCanvas');
 const ctx = canvas.getContext('2d');
 let cellSize = 40;
-let boardPx = 15 * cellSize;
+let boardPx = 600;
 
-// ─── Helpers ────────────────────────────────────────────
+// ─── Screen Switcher & Helpers ──────────────────────────────
 function showScreen(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   document.getElementById(id).classList.add('active');
 }
 
 function showError(msg) {
-  document.getElementById('landingError').textContent = msg;
-  setTimeout(() => document.getElementById('landingError').textContent = '', 4000);
+  const el = document.getElementById('landingError');
+  el.textContent = msg;
+  setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, 4500);
 }
 
 function setMessage(msg) {
@@ -104,22 +164,37 @@ function getMyPlayer() {
   return players.find(p => p.id === myId);
 }
 
-// ═══════════════════════════════════════════════════════════
-//  Screen Actions (called from HTML)
-// ═══════════════════════════════════════════════════════════
+function capitalize(s) {
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+}
 
+function escapeHtml(s) {
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+// ─── Screen Actions ──────────────────────────────────────────
 function createRoom() {
+  initAudio();
   const name = document.getElementById('playerName').value.trim();
-  if (!name) { showError('Please enter your name.'); return; }
-  socket.emit('createRoom', { playerName: name });
+  socket.emit('createRoom', { playerName: name || 'Host' });
 }
 
 function joinRoom() {
+  initAudio();
   const name = document.getElementById('playerName').value.trim();
   const code = document.getElementById('roomCodeInput').value.trim();
-  if (!name) { showError('Please enter your name.'); return; }
-  if (!code) { showError('Please enter a room code.'); return; }
-  socket.emit('joinRoom', { roomCode: code, playerName: name });
+  if (!code) { showError('Please enter a 5-letter room code.'); return; }
+  socket.emit('joinRoom', { roomCode: code, playerName: name || 'Player' });
+}
+
+function addBot() {
+  socket.emit('addBot');
+}
+
+function removeBot() {
+  socket.emit('removeBot');
 }
 
 function startGame() {
@@ -128,6 +203,7 @@ function startGame() {
 
 function rollDice() {
   if (!isMyTurn) return;
+  initAudio();
   socket.emit('rollDice');
 }
 
@@ -139,19 +215,77 @@ function sendChat() {
   input.value = '';
 }
 
-// ═══════════════════════════════════════════════════════════
-//  Socket Handlers
-// ═══════════════════════════════════════════════════════════
+function copyInviteLink() {
+  const url = `${window.location.origin}/?room=${roomCode}`;
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(url).then(() => {
+      const btn = document.getElementById('btnCopyLink');
+      const orig = btn.innerHTML;
+      btn.innerHTML = '✅ Link Copied!';
+      setTimeout(() => { btn.innerHTML = orig; }, 2500);
+    });
+  } else if (navigator.share) {
+    navigator.share({
+      title: 'Join my Ludo match!',
+      text: `Join room ${roomCode} to play Ludo with me!`,
+      url
+    }).catch(() => {});
+  }
+}
 
+// ─── Dice Pip Renderer (1-6) ─────────────────────────────────
+function renderDiceFace(value) {
+  const container = document.getElementById('dicePips');
+  container.innerHTML = '';
+
+  const pipPatterns = {
+    1: [[2, 2]],
+    2: [[1, 3], [3, 1]],
+    3: [[1, 3], [2, 2], [3, 1]],
+    4: [[1, 1], [1, 3], [3, 1], [3, 3]],
+    5: [[1, 1], [1, 3], [2, 2], [3, 1], [3, 3]],
+    6: [[1, 1], [1, 2], [1, 3], [3, 1], [3, 2], [3, 3]]
+  };
+
+  const coords = pipPatterns[value] || [[2, 2]];
+  coords.forEach(([r, c]) => {
+    const pip = document.createElement('span');
+    pip.className = 'pip';
+    pip.style.gridRow = r;
+    pip.style.gridColumn = c;
+    container.appendChild(pip);
+  });
+}
+
+function animateDiceRoll(finalValue, cb) {
+  playSound('dice');
+  const diceEl = document.getElementById('diceDisplay');
+  diceEl.classList.add('rolling');
+
+  let ticks = 0;
+  const interval = setInterval(() => {
+    const randomVal = Math.floor(Math.random() * 6) + 1;
+    renderDiceFace(randomVal);
+    ticks++;
+    if (ticks >= 8) {
+      clearInterval(interval);
+      diceEl.classList.remove('rolling');
+      renderDiceFace(finalValue);
+      if (cb) cb();
+    }
+  }, 60);
+}
+
+// ─── Socket Events ───────────────────────────────────────────
 socket.on('roomCreated', (data) => {
   myId = data.playerId;
   roomCode = data.roomCode;
   players = data.players;
   showScreen('lobby');
   document.getElementById('lobbyRoomCode').textContent = roomCode;
-  document.getElementById('btnStart').style.display = 'inline-block';
+  document.getElementById('hostControls').style.display = 'flex';
   document.getElementById('waitingMsg').style.display = 'none';
-  renderLobbyPlayers();
+  renderLobby();
 });
 
 socket.on('roomJoined', (data) => {
@@ -161,20 +295,23 @@ socket.on('roomJoined', (data) => {
   showScreen('lobby');
   document.getElementById('lobbyRoomCode').textContent = roomCode;
   const isHost = players[0]?.id === myId;
-  document.getElementById('btnStart').style.display = isHost ? 'inline-block' : 'none';
+  document.getElementById('hostControls').style.display = isHost ? 'flex' : 'none';
   document.getElementById('waitingMsg').style.display = isHost ? 'none' : 'block';
-  renderLobbyPlayers();
+  renderLobby();
 });
 
 socket.on('playerJoined', (data) => {
   players = data.players;
-  renderLobbyPlayers();
+  renderLobby();
+  const isHost = players[0]?.id === myId;
+  document.getElementById('hostControls').style.display = isHost ? 'flex' : 'none';
+  document.getElementById('waitingMsg').style.display = isHost ? 'none' : 'block';
 });
 
 socket.on('playerLeft', (data) => {
   players = data.players;
-  renderLobbyPlayers();
-  addChat('System', '#999', `${data.leftPlayer} left the room.`);
+  renderLobby();
+  addChat('System', '#999', `${data.leftPlayer} left the lobby.`);
 });
 
 socket.on('gameStarted', (data) => {
@@ -191,11 +328,12 @@ socket.on('gameStarted', (data) => {
   resizeCanvas();
   updateTurnUI();
   renderBoard();
+  renderDiceFace(1);
 });
 
 socket.on('diceRolled', (data) => {
   diceValue = data.diceValue;
-  animateDice(data.diceValue, () => {
+  animateDiceRoll(data.diceValue, () => {
     renderBoard();
   });
 });
@@ -203,13 +341,12 @@ socket.on('diceRolled', (data) => {
 socket.on('validMoves', (data) => {
   validMoves = data.moves;
   if (data.autoMove && data.moves.length === 1) {
-    // Auto-move the only option after a short delay
     setTimeout(() => {
       socket.emit('moveToken', { tokenIndex: data.moves[0].tokenIndex });
       validMoves = [];
-    }, 600);
+    }, 550);
   } else {
-    setMessage('Choose a token to move (highlighted).');
+    setMessage('Tap a highlighted token to move.');
     renderBoard();
   }
 });
@@ -217,12 +354,14 @@ socket.on('validMoves', (data) => {
 socket.on('tokenMoved', (data) => {
   tokens = data.tokens;
   validMoves = [];
+  playSound('move');
   renderBoard();
+  renderGamePlayerList();
 });
 
 socket.on('tokenCaptured', (data) => {
-  addChat('System', '#999',
-    `${capitalize(data.byColor)} captured ${capitalize(data.capturedColor)}'s token!`);
+  playSound('capture');
+  addChat('System', '#ff4757', `⚔️ ${capitalize(data.byColor)} captured ${capitalize(data.capturedColor)}!`);
 });
 
 socket.on('turnChanged', (data) => {
@@ -236,161 +375,162 @@ socket.on('turnChanged', (data) => {
 socket.on('extraTurn', (data) => {
   diceValue = null;
   validMoves = [];
-  setMessage(data.reason);
+  setMessage(`🎯 ${data.reason}`);
   updateTurnUI();
   renderBoard();
 });
 
 socket.on('noMoves', (data) => {
-  setMessage(`${capitalize(data.playerColor)} has no valid moves.`);
+  setMessage(`⚠️ ${capitalize(data.playerColor)} has no valid moves.`);
 });
 
 socket.on('turnLost', (data) => {
-  setMessage(data.reason);
+  setMessage(`❌ ${data.reason}`);
 });
 
 socket.on('playerFinished', (data) => {
-  const medal = data.rank === 1 ? '🥇' : data.rank === 2 ? '🥈' : data.rank === 3 ? '🥉' : '🏅';
-  addChat('System', '#999', `${medal} ${data.playerName} finished in rank ${data.rank}!`);
-  setMessage(`${medal} ${data.playerName} finished!`);
+  playSound('win');
+  const medals = ['🥇', '🥈', '🥉', '🏅'];
+  const medal = medals[data.rank - 1] || '🏅';
+  addChat('System', '#2ed573', `${medal} ${data.playerName} has finished in ${data.rank}${getOrdinal(data.rank)} place!`);
+  setMessage(`${medal} ${data.playerName} reached Home!`);
 });
 
 socket.on('gameOver', (data) => {
+  playSound('win');
   showGameOver(data);
 });
 
 socket.on('playerDisconnected', (data) => {
   players = data.players;
-  addChat('System', '#999', `${data.playerName} disconnected.`);
-  renderBoard();
+  addChat('System', '#ffa502', `${data.playerName} disconnected.`);
+  renderGamePlayerList();
 });
 
 socket.on('chatMessage', (data) => {
-  addChat(data.playerName, COLORS[data.playerColor]?.hex || '#999', data.message);
+  addChat(data.playerName, COLORS[data.playerColor]?.hex || '#fff', data.message);
 });
 
 socket.on('error', (data) => {
-  if (gameStarted) {
-    setMessage(data.message);
-  } else {
-    showError(data.message);
-  }
+  if (gameStarted) setMessage(`⚠️ ${data.message}`);
+  else showError(data.message);
 });
 
-// ─── Chat helper ────────────────────────────────────────
-function addChat(name, color, msg) {
-  const box = document.getElementById('chatMessages');
-  const p = document.createElement('p');
-  p.innerHTML = `<span class="chat-name" style="color:${color}">${escapeHtml(name)}:</span> ${escapeHtml(msg)}`;
-  box.appendChild(p);
-  box.scrollTop = box.scrollHeight;
-}
-
-function escapeHtml(s) {
-  const d = document.createElement('div');
-  d.textContent = s;
-  return d.innerHTML;
-}
-
-function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
-
-// ─── Lobby Players ──────────────────────────────────────
-function renderLobbyPlayers() {
+// ─── UI Renderers ────────────────────────────────────────────
+function renderLobby() {
+  document.getElementById('playerCount').textContent = players.length;
   const list = document.getElementById('playerList');
-  list.innerHTML = players.map((p, i) => `
+  list.innerHTML = players.map((p, idx) => `
     <div class="player-item">
-      <div class="player-dot" style="background:${COLORS[p.color].hex}"></div>
-      <span class="player-name">${escapeHtml(p.name)} ${p.id === myId ? '(You)' : ''}</span>
-      <span class="player-tag">${capitalize(p.color)}</span>
-      ${i === 0 ? '<span class="player-tag">Host</span>' : ''}
+      <div class="player-dot" style="background:${COLORS[p.color].hex}; color:${COLORS[p.color].hex}"></div>
+      <span class="player-name">
+        ${escapeHtml(p.name)} ${p.id === myId ? '(You)' : ''}
+      </span>
+      <span class="player-tag" style="background:${COLORS[p.color].hex}33; color:${COLORS[p.color].hex}">
+        ${COLORS[p.color].name}
+      </span>
+      ${idx === 0 ? '<span class="player-tag">Host</span>' : ''}
     </div>
   `).join('');
+
+  // Host buttons state
+  const addBotBtn = document.getElementById('btnAddBot');
+  const startBtn = document.getElementById('btnStart');
+  if (addBotBtn) addBotBtn.disabled = players.length >= 4;
+  if (startBtn) startBtn.disabled = players.length < 2;
 }
 
-// ─── Turn UI ────────────────────────────────────────────
 function updateTurnUI() {
   const cp = players[currentPlayerIndex];
   if (!cp) return;
   isMyTurn = cp.id === myId;
 
-  const indicator = document.getElementById('turnIndicator');
-  indicator.innerHTML = isMyTurn
-    ? `<span style="color:${COLORS[cp.color].hex}">🎯 Your turn!</span>`
+  const banner = document.getElementById('turnBanner');
+  banner.innerHTML = isMyTurn
+    ? `<span style="color:${COLORS[cp.color].hex}">🎯 Your Turn (${COLORS[cp.color].name})</span>`
     : `<span style="color:${COLORS[cp.color].hex}">⏳ ${escapeHtml(cp.name)}'s turn</span>`;
 
-  const rollBtn = document.getElementById('btnRoll');
-  rollBtn.disabled = !isMyTurn;
-  rollBtn.textContent = isMyTurn ? 'Roll Dice 🎲' : 'Waiting...';
+  const btnRoll = document.getElementById('btnRoll');
+  btnRoll.disabled = !isMyTurn;
+  btnRoll.textContent = isMyTurn ? '🎲 Roll Dice' : 'Waiting...';
 
   if (isMyTurn && !diceValue) {
-    setMessage('Click "Roll Dice" to begin your turn.');
+    setMessage('Roll the dice to move!');
   }
 
-  // Highlight current player in list
-  renderGamePlayers();
+  renderGamePlayerList();
 }
 
-function renderGamePlayers() {
-  const list = document.getElementById('gamePlayerList');
-  list.innerHTML = players.map((p, i) => {
-    const isCurrent = i === currentPlayerIndex;
-    const finished = tokens[p.color]?.filter(t => t.state === 'finished').length || 0;
-    const dc = p.disconnected ? ' (DC)' : '';
+function renderGamePlayerList() {
+  const container = document.getElementById('gamePlayerList');
+  container.innerHTML = players.map((p, idx) => {
+    const isCurrent = idx === currentPlayerIndex;
+    const finishedCount = tokens[p.color]?.filter(t => t.state === 'finished').length || 0;
+    const dcText = p.disconnected ? ' (DC)' : '';
     return `
       <div class="game-player-item ${isCurrent ? 'current-turn' : ''}">
-        <div class="player-dot" style="background:${COLORS[p.color].hex}"></div>
-        <span>${escapeHtml(p.name)}${dc} ${p.id === myId ? '(You)' : ''}</span>
-        <span class="tokens-info">${finished}/4 🏠</span>
+        <div class="player-dot" style="background:${COLORS[p.color].hex}; color:${COLORS[p.color].hex}"></div>
+        <span class="player-name">${escapeHtml(p.name)}${dcText}</span>
+        <span class="tokens-info">${finishedCount}/4 🏠</span>
       </div>
     `;
   }).join('');
 }
 
-// ─── Dice Animation ─────────────────────────────────────
-function animateDice(finalValue, cb) {
-  const diceEl = document.getElementById('diceDisplay');
-  diceEl.classList.add('rolling');
-  let count = 0;
-  const interval = setInterval(() => {
-    diceEl.textContent = Math.floor(Math.random() * 6) + 1;
-    count++;
-    if (count >= 10) {
-      clearInterval(interval);
-      diceEl.classList.remove('rolling');
-      diceEl.textContent = finalValue;
-      if (cb) cb();
-    }
-  }, 60);
+function addChat(sender, color, msg) {
+  const box = document.getElementById('chatMessages');
+  const p = document.createElement('p');
+  p.innerHTML = `<strong style="color:${color}">${escapeHtml(sender)}:</strong> ${escapeHtml(msg)}`;
+  box.appendChild(p);
+  box.scrollTop = box.scrollHeight;
 }
 
-// ─── Game Over ──────────────────────────────────────────
 function showGameOver(data) {
   const medals = ['🥇', '🥈', '🥉', '🏅'];
-  const results = document.getElementById('gameOverResults');
-  results.innerHTML = data.winners.map((color, i) => {
-    const p = data.players.find(pp => pp.color === color);
+  const list = document.getElementById('gameOverResults');
+  list.innerHTML = data.winners.map((color, idx) => {
+    const p = data.players.find(x => x.color === color);
     return `
       <div class="rank-item">
-        <span class="rank-medal">${medals[i] || '🏅'}</span>
-        <span style="color:${COLORS[color].hex}; font-weight:600">${escapeHtml(p?.name || color)}</span>
-        <span style="color:#999; margin-left:auto">${capitalize(color)}</span>
+        <span class="rank-medal">${medals[idx] || '🏅'}</span>
+        <strong style="color:${COLORS[color].hex}">${escapeHtml(p?.name || color)}</strong>
+        <span style="color:var(--text-muted); margin-left:auto">${COLORS[color].name}</span>
       </div>
     `;
   }).join('');
   document.getElementById('gameOverOverlay').style.display = 'flex';
 }
 
+function getOrdinal(n) {
+  const s = ['th', 'st', 'nd', 'rd'];
+  const v = n % 100;
+  return s[(v - 20) % 10] || s[v] || s[0];
+}
+
 // ═══════════════════════════════════════════════════════════
-//  Canvas Rendering
+//  High-Resolution Canvas Board Rendering
 // ═══════════════════════════════════════════════════════════
 
 function resizeCanvas() {
   const wrapper = document.querySelector('.board-wrapper');
-  const maxSize = Math.min(wrapper.clientWidth - 20, wrapper.clientHeight - 20, 660);
-  cellSize = Math.floor(maxSize / 15);
+  if (!wrapper) return;
+  const availWidth = wrapper.clientWidth - 24;
+  const availHeight = window.innerHeight * 0.72;
+  const maxPx = Math.min(availWidth, availHeight, 660);
+
+  cellSize = Math.floor(Math.max(maxPx, 300) / 15);
   boardPx = 15 * cellSize;
-  canvas.width = boardPx;
-  canvas.height = boardPx;
+
+  // High-DPI support (Retina / Mobile)
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = boardPx * dpr;
+  canvas.height = boardPx * dpr;
+  canvas.style.width = boardPx + 'px';
+  canvas.style.height = boardPx + 'px';
+
+  ctx.resetTransform?.();
+  ctx.scale(dpr, dpr);
+
   renderBoard();
 }
 
@@ -399,65 +539,72 @@ window.addEventListener('resize', () => { if (gameStarted) resizeCanvas(); });
 function renderBoard() {
   if (!gameStarted) return;
   const cs = cellSize;
-  ctx.clearRect(0, 0, boardPx, boardPx);
 
-  // Board background
-  ctx.fillStyle = '#2c3e50';
+  // Board base background
+  ctx.fillStyle = '#1e293b';
   ctx.fillRect(0, 0, boardPx, boardPx);
 
-  // Draw home bases (four corner 6×6 areas)
+  // 1. Draw 4 Home Base Quadrants
   drawHomeBase('red',    0, 0);
   drawHomeBase('green',  9, 0);
   drawHomeBase('blue',   0, 9);
   drawHomeBase('yellow', 9, 9);
 
-  // Draw path cells (the 52-cell track)
+  // 2. Draw 52 Perimeter Track Cells
   for (let i = 0; i < TRACK.length; i++) {
     const [c, r] = TRACK[i];
-    const isStart = Object.values(START_POSITIONS).includes(i);
-    const isSafe = SAFE_POSITIONS.has(i) && !isStart;
+    const isSafe = SAFE_POSITIONS.has(i);
 
-    // Determine cell color
     let fill = '#ffffff';
-    if (isStart) {
-      // Color matches the player whose start this is
-      for (const clr of COLOR_ORDER) {
-        if (START_POSITIONS[clr] === i) { fill = COLORS[clr].light; break; }
+    let borderColor = '#cbd5e1';
+
+    // Color starting square of each color
+    for (const clr of COLOR_ORDER) {
+      if (START_POSITIONS[clr] === i) {
+        fill = COLORS[clr].light;
+        borderColor = COLORS[clr].hex;
       }
     }
 
-    drawCell(c, r, fill);
+    drawTrackCell(c, r, fill, borderColor);
 
-    // Draw star on safe positions
-    if (isSafe) drawStar(c * cs + cs / 2, r * cs + cs / 2, cs * 0.3, '#bbb');
-    if (isStart) drawArrow(c, r, i);
+    // Stars on safe cells
+    if (isSafe && !Object.values(START_POSITIONS).includes(i)) {
+      drawStar(c * cs + cs / 2, r * cs + cs / 2, cs * 0.28, '#f59e0b');
+    }
+
+    // Direction arrows on start squares
+    for (const clr of COLOR_ORDER) {
+      if (START_POSITIONS[clr] === i) {
+        drawDirectionArrow(c, r, clr);
+      }
+    }
   }
 
-  // Draw home columns
-  for (const color of COLOR_ORDER) {
-    if (!tokens[color]) continue;
-    const path = HOME_PATHS[color];
+  // 3. Draw Home Run Columns (5 colored cells each)
+  for (const clr of COLOR_ORDER) {
+    const path = HOME_PATHS[clr];
     for (let i = 0; i < path.length; i++) {
       const [c, r] = path[i];
-      drawCell(c, r, COLORS[color].light);
-      // Last cell gets a special marker
-      if (i === path.length - 1) {
-        drawStar(c * cs + cs / 2, r * cs + cs / 2, cs * 0.25, COLORS[color].hex);
-      }
+      drawTrackCell(c, r, COLORS[clr].hex, COLORS[clr].dark);
+      // Subtle inner glow
+      ctx.fillStyle = 'rgba(255,255,255,0.2)';
+      ctx.fillRect(c * cs + 2, r * cs + 2, cs - 4, cs - 4);
     }
   }
 
-  // Draw center (3×3 area with triangles)
-  drawCenter();
+  // 4. Draw Center Triangle Arena (Home Base Triangle)
+  drawCenterArea();
 
-  // Draw valid move highlights
+  // 5. Draw Valid Move Glowing Indicators
   if (validMoves.length > 0 && isMyTurn) {
+    const myColor = getMyPlayer()?.color;
     for (const move of validMoves) {
-      const pos = getMoveTargetPixel(move, getMyPlayer().color);
-      if (pos) {
+      const targetPos = getMoveTargetPixel(move, myColor);
+      if (targetPos) {
         ctx.beginPath();
-        ctx.arc(pos.x, pos.y, cs * 0.45, 0, Math.PI * 2);
-        ctx.strokeStyle = '#e94560';
+        ctx.arc(targetPos.x, targetPos.y, cs * 0.44, 0, Math.PI * 2);
+        ctx.strokeStyle = '#ff4757';
         ctx.lineWidth = 3;
         ctx.setLineDash([4, 4]);
         ctx.stroke();
@@ -466,19 +613,18 @@ function renderBoard() {
     }
   }
 
-  // Draw tokens
-  for (const color of COLOR_ORDER) {
-    if (!tokens[color]) continue;
-    drawTokensForColor(color);
+  // 6. Draw All Player Tokens
+  for (const clr of COLOR_ORDER) {
+    if (tokens[clr]) drawTokensForColor(clr);
   }
 }
 
-function drawCell(col, row, fill) {
+function drawTrackCell(col, row, fill, border) {
   const cs = cellSize;
   const x = col * cs, y = row * cs;
   ctx.fillStyle = fill;
   ctx.fillRect(x + 1, y + 1, cs - 2, cs - 2);
-  ctx.strokeStyle = '#bdc3c7';
+  ctx.strokeStyle = border;
   ctx.lineWidth = 1;
   ctx.strokeRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
 }
@@ -488,47 +634,48 @@ function drawHomeBase(color, startCol, startRow) {
   const x = startCol * cs, y = startRow * cs;
   const size = 6 * cs;
 
-  // Colored background
+  // Outer Colored Box
   ctx.fillStyle = COLORS[color].hex;
   ctx.fillRect(x, y, size, size);
 
-  // White inner area for tokens
-  const inset = cs * 0.8;
+  // Inner White Pad
+  const inset = cs * 0.75;
   ctx.fillStyle = '#ffffff';
-  roundRect(ctx, x + inset, y + inset, size - inset * 2, size - inset * 2, 12);
+  roundRect(ctx, x + inset, y + inset, size - inset * 2, size - inset * 2, 14);
   ctx.fill();
 
-  // Border
-  ctx.strokeStyle = COLORS[color].dark;
-  ctx.lineWidth = 2;
-  roundRect(ctx, x + inset, y + inset, size - inset * 2, size - inset * 2, 12);
-  ctx.stroke();
+  // 4 Token Seats (Circles)
+  const seats = HOME_BASES[color];
+  seats.forEach(([sc, sr]) => {
+    const sx = sc * cs, sy = sr * cs;
+    // Outer colored ring
+    ctx.beginPath();
+    ctx.arc(sx, sy, cs * 0.46, 0, Math.PI * 2);
+    ctx.fillStyle = COLORS[color].light;
+    ctx.fill();
+    ctx.strokeStyle = COLORS[color].hex;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
 
-  // Draw home base tokens
-  if (tokens[color]) {
-    const bases = HOME_BASES[color];
-    for (let i = 0; i < 4; i++) {
-      if (tokens[color][i].state === 'home') {
-        const tx = bases[i][0] * cs;
-        const ty = bases[i][1] * cs;
-        drawToken(tx, ty, color, i, false);
-      }
-    }
-  }
+    // Inner center dot
+    ctx.beginPath();
+    ctx.arc(sx, sy, cs * 0.14, 0, Math.PI * 2);
+    ctx.fillStyle = COLORS[color].hex;
+    ctx.fill();
+  });
 }
 
-function drawCenter() {
+function drawCenterArea() {
   const cs = cellSize;
   const cx = 7.5 * cs, cy = 7.5 * cs;
   const half = 1.5 * cs;
 
-  // Draw 4 triangles
-  const triColors = ['red', 'green', 'yellow', 'blue'];
-  const angles = [Math.PI, -Math.PI / 2, 0, Math.PI / 2]; // left, up, right, down
+  // 4 Center Colored Triangles
+  const triOrder = ['red', 'green', 'yellow', 'blue'];
+  const angles = [Math.PI, -Math.PI / 2, 0, Math.PI / 2];
 
   for (let i = 0; i < 4; i++) {
-    const clr = triColors[i];
-    if (!tokens[clr]) continue;
+    const clr = triOrder[i];
     const angle = angles[i];
 
     ctx.save();
@@ -542,80 +689,69 @@ function drawCenter() {
     ctx.closePath();
     ctx.fillStyle = COLORS[clr].hex;
     ctx.fill();
-    ctx.strokeStyle = COLORS[clr].dark;
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.5;
     ctx.stroke();
 
     ctx.restore();
   }
 
-  // Center circle
+  // Golden Trophy Circle in Center
   ctx.beginPath();
-  ctx.arc(cx, cy, cs * 0.5, 0, Math.PI * 2);
-  ctx.fillStyle = '#ecf0f1';
+  ctx.arc(cx, cy, cs * 0.55, 0, Math.PI * 2);
+  ctx.fillStyle = '#0f172a';
   ctx.fill();
-  ctx.strokeStyle = '#bdc3c7';
+  ctx.strokeStyle = '#f59e0b';
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // Draw finished tokens in center
-  for (const color of COLOR_ORDER) {
-    if (!tokens[color]) continue;
-    const finished = tokens[color].filter(t => t.state === 'finished');
-    if (finished.length > 0) {
-      // Small indicator
-      const baseAngle = COLOR_ORDER.indexOf(color) * (Math.PI / 2);
-      ctx.beginPath();
-      ctx.arc(cx + Math.cos(baseAngle) * cs * 0.3, cy + Math.sin(baseAngle) * cs * 0.3,
-              cs * 0.15, 0, Math.PI * 2);
-      ctx.fillStyle = COLORS[color].hex;
-      ctx.fill();
-      // Number
-      ctx.fillStyle = '#fff';
-      ctx.font = `bold ${cs * 0.18}px sans-serif`;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(finished.length.toString(),
-                   cx + Math.cos(baseAngle) * cs * 0.3,
-                   cy + Math.sin(baseAngle) * cs * 0.3);
-    }
-  }
+  ctx.font = `${Math.floor(cs * 0.45)}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('🏆', cx, cy + 1);
 }
 
-function drawToken(px, py, color, index, highlight) {
+function drawToken(px, py, color, index, isHighlighted) {
   const cs = cellSize;
-  const r = cs * 0.35;
+  const r = cs * 0.36;
 
-  // Shadow
+  // Drop Shadow
   ctx.beginPath();
-  ctx.arc(px, py + 2, r, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0,0,0,0.2)';
+  ctx.arc(px, py + 2.5, r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
   ctx.fill();
 
-  // Body
+  // Token Outer Rim
   ctx.beginPath();
   ctx.arc(px, py, r, 0, Math.PI * 2);
-  const grad = ctx.createRadialGradient(px - r * 0.3, py - r * 0.3, r * 0.1, px, py, r);
-  grad.addColorStop(0, lighten(COLORS[color].hex, 30));
-  grad.addColorStop(1, COLORS[color].hex);
-  ctx.fillStyle = grad;
+  ctx.fillStyle = '#ffffff';
   ctx.fill();
   ctx.strokeStyle = COLORS[color].dark;
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // Number
-  ctx.fillStyle = '#fff';
-  ctx.font = `bold ${cs * 0.28}px sans-serif`;
+  // Token Inner Dome
+  ctx.beginPath();
+  ctx.arc(px, py, r * 0.82, 0, Math.PI * 2);
+  const grad = ctx.createRadialGradient(px - r * 0.25, py - r * 0.25, r * 0.1, px, py, r * 0.8);
+  grad.addColorStop(0, lighten(COLORS[color].hex, 40));
+  grad.addColorStop(1, COLORS[color].hex);
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Token Number
+  ctx.fillStyle = color === 'yellow' ? '#1e293b' : '#ffffff';
+  ctx.font = `bold ${Math.floor(cs * 0.28)}px sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText((index + 1).toString(), px, py);
+  ctx.fillText((index + 1).toString(), px, py + 0.5);
 
-  // Highlight ring
-  if (highlight) {
+  // Animated Glowing Pulsing Ring if selectable
+  if (isHighlighted) {
     ctx.beginPath();
-    ctx.arc(px, py, r + 4, 0, Math.PI * 2);
-    ctx.strokeStyle = '#e94560';
-    ctx.lineWidth = 3;
+    ctx.arc(px, py, r + 5, 0, Math.PI * 2);
+    ctx.strokeStyle = '#ff4757';
+    ctx.lineWidth = 3.5;
     ctx.stroke();
   }
 }
@@ -625,76 +761,71 @@ function drawTokensForColor(color) {
   const toks = tokens[color];
   if (!toks) return;
 
-  // Group tokens by position for stacking
-  const posGroups = {};
+  const myColor = getMyPlayer()?.color;
+  const isMine = isMyTurn && myColor === color;
 
+  // 1. Draw Home Base Tokens
+  const bases = HOME_BASES[color];
+  for (let i = 0; i < 4; i++) {
+    if (toks[i].state === 'home') {
+      const px = bases[i][0] * cs;
+      const py = bases[i][1] * cs;
+      const canMove = isMine && validMoves.some(m => m.tokenIndex === i);
+      drawToken(px, py, color, i, canMove);
+    }
+  }
+
+  // 2. Draw Active & Home-Column Tokens (with Stacking Support)
+  const posGroups = {};
   for (let i = 0; i < 4; i++) {
     const t = toks[i];
-    if (t.state === 'home' || t.state === 'finished') continue;
-
-    let key;
     if (t.state === 'active') {
-      key = `track_${t.trackPos}`;
+      const key = `track_${t.trackPos}`;
+      if (!posGroups[key]) posGroups[key] = [];
+      posGroups[key].push(i);
     } else if (t.state === 'homeColumn') {
-      key = `home_${color}_${t.homePos}`;
+      const key = `home_${color}_${t.homePos}`;
+      if (!posGroups[key]) posGroups[key] = [];
+      posGroups[key].push(i);
     }
-    if (!posGroups[key]) posGroups[key] = [];
-    posGroups[key].push(i);
   }
 
   for (const [key, indices] of Object.entries(posGroups)) {
-    let basePx, basePy;
+    let bx, by;
     if (key.startsWith('track_')) {
       const pos = parseInt(key.split('_')[1]);
       const [c, r] = TRACK[pos];
-      basePx = c * cs + cs / 2;
-      basePy = r * cs + cs / 2;
+      bx = c * cs + cs / 2;
+      by = r * cs + cs / 2;
     } else {
       const parts = key.split('_');
       const clr = parts[1];
       const hpos = parseInt(parts[2]);
       const [c, r] = HOME_PATHS[clr][hpos];
-      basePx = c * cs + cs / 2;
-      basePy = r * cs + cs / 2;
+      bx = c * cs + cs / 2;
+      by = r * cs + cs / 2;
     }
-
-    const isHighlighted = isMyTurn && validMoves.some(m => indices.includes(m.tokenIndex));
 
     if (indices.length === 1) {
-      drawToken(basePx, basePy, color, indices[0], isHighlighted);
+      const ti = indices[0];
+      const canMove = isMine && validMoves.some(m => m.tokenIndex === ti);
+      drawToken(bx, by, color, ti, canMove);
     } else {
-      // Stack tokens with slight offset
-      const offsets = [[-6, -6], [6, -6], [-6, 6], [6, 6]];
-      indices.forEach((idx, j) => {
-        drawToken(basePx + offsets[j][0], basePy + offsets[j][1], color, idx, isHighlighted);
+      // Multiple tokens on same square -> stack with offsets
+      const offsets = [[-5, -5], [5, -5], [-5, 5], [5, 5]];
+      indices.forEach((ti, j) => {
+        const canMove = isMine && validMoves.some(m => m.tokenIndex === ti);
+        const ox = offsets[j % 4][0];
+        const oy = offsets[j % 4][1];
+        drawToken(bx + ox, by + oy, color, ti, canMove);
       });
-    }
-  }
-
-  // Home base tokens with highlights
-  if (isMyTurn) {
-    const bases = HOME_BASES[color];
-    for (let i = 0; i < 4; i++) {
-      if (toks[i].state === 'home' && validMoves.some(m => m.tokenIndex === i)) {
-        const px = bases[i][0] * cs;
-        const py = bases[i][1] * cs;
-        // Draw highlight ring around home base token
-        ctx.beginPath();
-        ctx.arc(px, py, cs * 0.35 + 4, 0, Math.PI * 2);
-        ctx.strokeStyle = '#e94560';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-      }
     }
   }
 }
 
 function getMoveTargetPixel(move, myColor) {
   const cs = cellSize;
-  if (move.type === 'enter') {
-    const [c, r] = TRACK[move.targetTrackPos];
-    return { x: c * cs + cs / 2, y: r * cs + cs / 2 };
-  } else if (move.type === 'move') {
+  if (move.type === 'enter' || move.type === 'move') {
     const [c, r] = TRACK[move.targetTrackPos];
     return { x: c * cs + cs / 2, y: r * cs + cs / 2 };
   } else if (move.type === 'enterHome' || move.type === 'homeMove') {
@@ -705,8 +836,6 @@ function getMoveTargetPixel(move, myColor) {
   }
   return null;
 }
-
-// ─── Drawing Utilities ──────────────────────────────────
 
 function drawStar(cx, cy, r, fill) {
   ctx.beginPath();
@@ -722,23 +851,18 @@ function drawStar(cx, cy, r, fill) {
   ctx.fill();
 }
 
-function drawArrow(col, row, trackIndex) {
-  // Small colored arrow indicating entry direction
+function drawDirectionArrow(col, row, clr) {
   const cs = cellSize;
   const cx = col * cs + cs / 2;
   const cy = row * cs + cs / 2;
-
-  let clr = null;
-  for (const c of COLOR_ORDER) {
-    if (START_POSITIONS[c] === trackIndex) { clr = c; break; }
-  }
-  if (!clr) return;
-
   ctx.fillStyle = COLORS[clr].dark;
-  ctx.font = `bold ${cs * 0.3}px sans-serif`;
+  ctx.font = `bold ${Math.floor(cs * 0.34)}px sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('▶', cx, cy);
+
+  // Arrow orientation based on arm
+  const symbols = { red: '▶', green: '▼', yellow: '◀', blue: '▲' };
+  ctx.fillText(symbols[clr] || '▶', cx, cy);
 }
 
 function roundRect(ctx, x, y, w, h, r) {
@@ -764,25 +888,24 @@ function lighten(hex, percent) {
 }
 
 // ═══════════════════════════════════════════════════════════
-//  Canvas Click Handling
+//  Input Handling (Click & Mobile Touch)
 // ═══════════════════════════════════════════════════════════
 
-canvas.addEventListener('click', (e) => {
+function handleCanvasTap(clientX, clientY) {
   if (!isMyTurn || validMoves.length === 0) return;
 
   const rect = canvas.getBoundingClientRect();
-  const scaleX = canvas.width / rect.width;
-  const scaleY = canvas.height / rect.height;
-  const mx = (e.clientX - rect.left) * scaleX;
-  const my = (e.clientY - rect.top) * scaleY;
+  const scale = boardPx / rect.width;
+  const mx = (clientX - rect.left) * scale;
+  const my = (clientY - rect.top) * scale;
   const cs = cellSize;
 
   const myColor = getMyPlayer()?.color;
   if (!myColor || !tokens[myColor]) return;
 
-  // Check if clicked on a token that has a valid move
   let clickedTokenIndex = -1;
   let minDist = Infinity;
+  const hitRadius = Math.max(cs * 0.65, 26); // Generous touch target
 
   for (const move of validMoves) {
     const ti = move.tokenIndex;
@@ -806,7 +929,7 @@ canvas.addEventListener('click', (e) => {
     }
 
     const dist = Math.hypot(mx - px, my - py);
-    if (dist < cs * 0.5 && dist < minDist) {
+    if (dist < hitRadius && dist < minDist) {
       minDist = dist;
       clickedTokenIndex = ti;
     }
@@ -817,39 +940,28 @@ canvas.addEventListener('click', (e) => {
     validMoves = [];
     setMessage('');
   }
+}
+
+canvas.addEventListener('click', (e) => {
+  handleCanvasTap(e.clientX, e.clientY);
 });
 
-// Hover effect
-canvas.addEventListener('mousemove', (e) => {
-  if (!isMyTurn || validMoves.length === 0) return;
-  const rect = canvas.getBoundingClientRect();
-  const scaleX = canvas.width / rect.width;
-  const scaleY = canvas.height / rect.height;
-  const mx = (e.clientX - rect.left) * scaleX;
-  const my = (e.clientY - rect.top) * scaleY;
-  const cs = cellSize;
-  const myColor = getMyPlayer()?.color;
-  if (!myColor || !tokens[myColor]) return;
-
-  let hovering = false;
-  for (const move of validMoves) {
-    const ti = move.tokenIndex;
-    const tok = tokens[myColor][ti];
-    let px, py;
-    if (tok.state === 'home') {
-      const base = HOME_BASES[myColor][ti];
-      px = base[0] * cs; py = base[1] * cs;
-    } else if (tok.state === 'active') {
-      const [c, r] = TRACK[tok.trackPos];
-      px = c * cs + cs / 2; py = r * cs + cs / 2;
-    } else if (tok.state === 'homeColumn') {
-      const [c, r] = HOME_PATHS[myColor][tok.homePos];
-      px = c * cs + cs / 2; py = r * cs + cs / 2;
-    } else continue;
-    if (Math.hypot(mx - px, my - py) < cs * 0.5) { hovering = true; break; }
+canvas.addEventListener('touchstart', (e) => {
+  if (e.touches.length > 0) {
+    handleCanvasTap(e.touches[0].clientX, e.touches[0].clientY);
   }
-  canvas.style.cursor = hovering ? 'pointer' : 'default';
-});
+}, { passive: true });
 
-// ─── Init ───────────────────────────────────────────────
-document.getElementById('playerName').focus();
+// ─── Initialization ──────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', () => {
+  // Check if room code was passed in URL query param: ?room=ABC12
+  const params = new URLSearchParams(window.location.search);
+  const roomParam = params.get('room');
+  if (roomParam) {
+    const input = document.getElementById('roomCodeInput');
+    if (input) {
+      input.value = roomParam.toUpperCase().trim();
+      document.getElementById('playerName').focus();
+    }
+  }
+});
