@@ -45,7 +45,7 @@ const PLAYER_CONFIG = {
 };
 
 const SAFE_POSITIONS = [0, 8, 13, 21, 26, 34, 39, 47];
-const TURN_TIMEOUT_SECONDS = 7;
+const TURN_TIMEOUT_SECONDS = 10;
 
 // Coin Reward Values
 const REWARD_FIRST_PLACE = 500;
@@ -479,139 +479,147 @@ function handleMoveToken(room, currentPlayer, tokenIndex) {
     tokenFinished: result.tokenFinished
   });
 
-  // Handle Capture Reward
-  if (result.captured) {
-    room.matchStats[currentPlayer.color].captures++;
-    io.in(room.code).emit('tokenCaptured', {
-      capturedColor: result.captured.color,
-      capturedTokenIndex: result.captured.tokenIndex,
-      byColor: currentPlayer.color
-    });
+  // Calculate box-hop animation delay so next turn starts only after pawn lands
+  const stepCount = move.type === 'enter' ? 1 : (room.diceValue || 1);
+  const animDelay = Math.min(950, Math.max(300, stepCount * 140));
 
-    if (!currentPlayer.isBot && currentPlayer.persistentId) {
-      const newBal = db.addCoins(currentPlayer.persistentId, REWARD_CAPTURE, 'Token Captured');
-      room.matchStats[currentPlayer.color].coinsEarned += REWARD_CAPTURE;
-      io.in(room.code).emit('coinAwarded', {
-        playerColor: currentPlayer.color,
-        playerName: currentPlayer.name,
-        amount: REWARD_CAPTURE,
-        reason: 'Bounty Capture! ⚔️',
-        newBalance: newBal
+  setTimeout(() => {
+    if (!room.gameStarted) return;
+
+    // Handle Capture Reward
+    if (result.captured) {
+      room.matchStats[currentPlayer.color].captures++;
+      io.in(room.code).emit('tokenCaptured', {
+        capturedColor: result.captured.color,
+        capturedTokenIndex: result.captured.tokenIndex,
+        byColor: currentPlayer.color
       });
-    }
-  }
 
-  // Handle Token Finished Reward
-  if (result.tokenFinished) {
-    room.matchStats[currentPlayer.color].finished++;
-    if (!currentPlayer.isBot && currentPlayer.persistentId) {
-      const newBal = db.addCoins(currentPlayer.persistentId, REWARD_TOKEN_HOME, 'Token Home');
-      room.matchStats[currentPlayer.color].coinsEarned += REWARD_TOKEN_HOME;
-      io.in(room.code).emit('coinAwarded', {
-        playerColor: currentPlayer.color,
-        playerName: currentPlayer.name,
-        amount: REWARD_TOKEN_HOME,
-        reason: 'Pawn Home! 🏰',
-        newBalance: newBal
-      });
-    }
-  }
-
-  // Handle All Finished / Game Over
-  if (result.allFinished) {
-    room.winners.push(currentPlayer.color);
-    const rank = room.winners.length;
-
-    io.in(room.code).emit('playerFinished', {
-      playerColor: currentPlayer.color,
-      playerName: currentPlayer.name,
-      rank
-    });
-
-    const activePlayers = room.players.filter(p => !room.winners.includes(p.color));
-    if (activePlayers.length <= 1) {
-      if (activePlayers.length === 1) {
-        room.winners.push(activePlayers[0].color);
-      }
-      room.gameOver = true;
-      clearRoomTimer(room);
-
-      const rewardsSummary = [];
-      const placementCoins = [REWARD_FIRST_PLACE, REWARD_SECOND_PLACE, REWARD_THIRD_PLACE, 0];
-
-      room.players.forEach(p => {
-        const pRank = room.winners.indexOf(p.color) + 1 || room.players.length;
-        const placeReward = placementCoins[pRank - 1] || 0;
-        const pStats = room.matchStats[p.color] || { captures: 0, finished: 0, sixes: 0, coinsEarned: 0 };
-        const totalCoinsWon = pStats.coinsEarned + placeReward;
-
-        if (!p.isBot && p.persistentId) {
-          db.recordGameStats(p.persistentId, {
-            rank: pRank,
-            playersCount: room.players.length,
-            coinsEarned: placeReward,
-            captures: pStats.captures,
-            finished: pStats.finished,
-            sixes: pStats.sixes,
-            roomCode: room.code
-          });
-          const updatedProfile = db.getProfile(p.persistentId);
-          const userSock = io.sockets.sockets.get(p.id);
-          if (userSock) {
-            userSock.emit('profileUpdated', updatedProfile);
-          }
-        }
-
-        rewardsSummary.push({
-          color: p.color,
-          name: p.name,
-          avatar: p.avatar || '👑',
-          rank: pRank,
-          placeReward,
-          inGameCoins: pStats.coinsEarned,
-          totalCoinsWon,
-          captures: pStats.captures,
-          finished: pStats.finished
+      if (!currentPlayer.isBot && currentPlayer.persistentId) {
+        const newBal = db.addCoins(currentPlayer.persistentId, REWARD_CAPTURE, 'Token Captured');
+        room.matchStats[currentPlayer.color].coinsEarned += REWARD_CAPTURE;
+        io.in(room.code).emit('coinAwarded', {
+          playerColor: currentPlayer.color,
+          playerName: currentPlayer.name,
+          amount: REWARD_CAPTURE,
+          reason: 'Bounty Capture! ⚔️',
+          newBalance: newBal
         });
-      });
-
-      rewardsSummary.sort((a, b) => a.rank - b.rank);
-
-      io.in(room.code).emit('gameOver', {
-        winners: room.winners,
-        players: sanitizePlayers(room.players),
-        rewardsSummary
-      });
-      return;
+      }
     }
-  }
 
-  const gotExtraTurn = (room.diceValue === 6 || result.captured !== null || result.tokenFinished) && !result.allFinished;
+    // Handle Token Finished Reward
+    if (result.tokenFinished) {
+      room.matchStats[currentPlayer.color].finished++;
+      if (!currentPlayer.isBot && currentPlayer.persistentId) {
+        const newBal = db.addCoins(currentPlayer.persistentId, REWARD_TOKEN_HOME, 'Token Home');
+        room.matchStats[currentPlayer.color].coinsEarned += REWARD_TOKEN_HOME;
+        io.in(room.code).emit('coinAwarded', {
+          playerColor: currentPlayer.color,
+          playerName: currentPlayer.name,
+          amount: REWARD_TOKEN_HOME,
+          reason: 'Pawn Home! 🏰',
+          newBalance: newBal
+        });
+      }
+    }
 
-  if (gotExtraTurn) {
-    room.diceRolled = false;
-    room.diceValue = null;
-    let reason = 'Rolled a 6! Roll again.';
-    if (result.captured) reason = 'Captured an opponent! Bonus roll.';
-    else if (result.tokenFinished) reason = 'Reached Home! Bonus roll.';
+    // Handle All Finished / Game Over
+    if (result.allFinished) {
+      room.winners.push(currentPlayer.color);
+      const rank = room.winners.length;
 
-    io.in(room.code).emit('extraTurn', {
-      playerColor: currentPlayer.color,
-      reason
-    });
-    io.in(room.code).emit('turnChanged', {
-      currentPlayerIndex: room.currentPlayerIndex,
-      currentPlayer: sanitizePlayer(room.players[room.currentPlayerIndex])
-    });
-  } else {
-    advanceTurn(room);
-    io.in(room.code).emit('turnChanged', {
-      currentPlayerIndex: room.currentPlayerIndex,
-      currentPlayer: sanitizePlayer(room.players[room.currentPlayerIndex])
-    });
-  }
+      io.in(room.code).emit('playerFinished', {
+        playerColor: currentPlayer.color,
+        playerName: currentPlayer.name,
+        rank
+      });
 
-  startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
+      const activePlayers = room.players.filter(p => !room.winners.includes(p.color));
+      if (activePlayers.length <= 1) {
+        if (activePlayers.length === 1) {
+          room.winners.push(activePlayers[0].color);
+        }
+        room.gameOver = true;
+        clearRoomTimer(room);
+
+        const rewardsSummary = [];
+        const placementCoins = [REWARD_FIRST_PLACE, REWARD_SECOND_PLACE, REWARD_THIRD_PLACE, 0];
+
+        room.players.forEach(p => {
+          const pRank = room.winners.indexOf(p.color) + 1 || room.players.length;
+          const placeReward = placementCoins[pRank - 1] || 0;
+          const pStats = room.matchStats[p.color] || { captures: 0, finished: 0, sixes: 0, coinsEarned: 0 };
+          const totalCoinsWon = pStats.coinsEarned + placeReward;
+
+          if (!p.isBot && p.persistentId) {
+            db.recordGameStats(p.persistentId, {
+              rank: pRank,
+              playersCount: room.players.length,
+              coinsEarned: placeReward,
+              captures: pStats.captures,
+              finished: pStats.finished,
+              sixes: pStats.sixes,
+              roomCode: room.code
+            });
+            const updatedProfile = db.getProfile(p.persistentId);
+            const userSock = io.sockets.sockets.get(p.id);
+            if (userSock) {
+              userSock.emit('profileUpdated', updatedProfile);
+            }
+          }
+
+          rewardsSummary.push({
+            color: p.color,
+            name: p.name,
+            avatar: p.avatar || '👑',
+            rank: pRank,
+            placeReward,
+            inGameCoins: pStats.coinsEarned,
+            totalCoinsWon,
+            captures: pStats.captures,
+            finished: pStats.finished
+          });
+        });
+
+        rewardsSummary.sort((a, b) => a.rank - b.rank);
+
+        io.in(room.code).emit('gameOver', {
+          winners: room.winners,
+          players: sanitizePlayers(room.players),
+          rewardsSummary
+        });
+        return;
+      }
+    }
+
+    const gotExtraTurn = (room.diceValue === 6 || result.captured !== null || result.tokenFinished) && !result.allFinished;
+
+    if (gotExtraTurn) {
+      room.diceRolled = false;
+      room.diceValue = null;
+      let reason = 'Rolled a 6! Roll again.';
+      if (result.captured) reason = 'Captured an opponent! Bonus roll.';
+      else if (result.tokenFinished) reason = 'Reached Home! Bonus roll.';
+
+      io.in(room.code).emit('extraTurn', {
+        playerColor: currentPlayer.color,
+        reason
+      });
+      io.in(room.code).emit('turnChanged', {
+        currentPlayerIndex: room.currentPlayerIndex,
+        currentPlayer: sanitizePlayer(room.players[room.currentPlayerIndex])
+      });
+    } else {
+      advanceTurn(room);
+      io.in(room.code).emit('turnChanged', {
+        currentPlayerIndex: room.currentPlayerIndex,
+        currentPlayer: sanitizePlayer(room.players[room.currentPlayerIndex])
+      });
+    }
+
+    startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
+  }, animDelay);
 }
 
 // ─── Socket.IO Handler ─────────────────────────────────────

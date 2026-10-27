@@ -456,11 +456,18 @@ const HOME_PATHS = {
   blue:   [[7,13],[7,12],[7,11],[7,10],[7,9]]
 };
 
+const PLAYER_CONFIG = {
+  red:    { startPos: 0,  homeEntryPos: 50 },
+  green:  { startPos: 13, homeEntryPos: 11 },
+  yellow: { startPos: 26, homeEntryPos: 24 },
+  blue:   { startPos: 39, homeEntryPos: 37 }
+};
+
 const HOME_BASES = {
-  red:    [[2,2],[4,2],[2,4],[4,4]],
-  green:  [[10,2],[12,2],[10,4],[12,4]],
-  yellow: [[10,10],[12,10],[10,12],[12,12]],
-  blue:   [[2,10],[4,10],[2,12],[4,12]]
+  red:    [[2, 2], [4, 2], [2, 4], [4, 4]],
+  green:  [[11, 2], [13, 2], [11, 4], [13, 4]],
+  yellow: [[11, 11], [13, 11], [11, 13], [13, 13]],
+  blue:   [[2, 11], [4, 11], [2, 13], [4, 13]]
 };
 
 // ─── Game State ──────────────────────────────────────────────
@@ -475,12 +482,13 @@ let diceRolled = false;
 let diceValue = null;
 let validMoves = [];
 
-// Hopping animation state
-let hopAnimations = []; // { color, tokenIndex, startX, startY, endX, endY, startTime, duration }
+// Step-by-step box hopping state
+let activePawnHop = null;
+const landingRipples = [];
 
 // Turn timer
 let clientTimerInterval = null;
-let currentTimerDuration = 7;
+let currentTimerDuration = 10;
 let lastTickSecond = -1;
 
 function stopClientTurnTimer() {
@@ -492,7 +500,7 @@ function stopClientTurnTimer() {
 
 function startClientTurnTimer(duration, phase, playerColor, playerId, playerName) {
   stopClientTurnTimer();
-  currentTimerDuration = duration || 7;
+  currentTimerDuration = duration || 10;
   lastTickSecond = -1;
   const fill = document.getElementById('timeBarFill');
   const sec = document.getElementById('timerSeconds');
@@ -506,9 +514,9 @@ function startClientTurnTimer(duration, phase, playerColor, playerId, playerName
     const rem = Math.max(0, totalMs - (Date.now() - startTime));
     const s = Math.ceil(rem / 1000);
     const pct = Math.max(0, (rem / totalMs) * 100);
-    if (fill) { fill.style.width = `${pct}%`; fill.classList.remove('warning','danger'); if (s<=2) fill.classList.add('danger'); else if (s<=4) fill.classList.add('warning'); }
-    if (sec) { sec.textContent = `${s}s`; sec.classList.toggle('danger', s<=2); }
-    if (badge) { badge.textContent = `${s}s`; badge.classList.toggle('danger', s<=2); }
+    if (fill) { fill.style.width = `${pct}%`; fill.classList.remove('warning','danger'); if (s<=3) fill.classList.add('danger'); else if (s<=5) fill.classList.add('warning'); }
+    if (sec) { sec.textContent = `${s}s`; sec.classList.toggle('danger', s<=3); }
+    if (badge) { badge.textContent = `${s}s`; badge.classList.toggle('danger', s<=3); }
     if (isMe && s <= 3 && s > 0 && s !== lastTickSecond) { lastTickSecond = s; playSound('tick'); }
     if (rem <= 0) stopClientTurnTimer();
   }
@@ -615,12 +623,7 @@ socket.on('validMoves', (data) => {
 });
 
 socket.on('tokenMoved', (data) => {
-  // Trigger hop animation
-  triggerHopAnimation(data.playerColor, data.move);
-  tokens = data.tokens; validMoves = []; diceRolled = false; diceValue = null;
-  playSound('hop');
-  if (data.captured) playSound('capture');
-  updateTurnUI(); renderGamePlayers();
+  startBoxByBoxHop(data);
 });
 
 socket.on('tokenCaptured', (data) => {
@@ -750,59 +753,220 @@ function initCanvas() {
 }
 
 function gameLoop() {
+  const now = Date.now();
   rouletteAngle += 0.012;
   drawBoard();
   drawAllPawns();
-  drawHopAnimations();
+  updateAndDrawActiveHop(now);
+  updateAndDrawLandingRipples(now);
   updateAndDrawParticles();
   requestAnimationFrame(gameLoop);
 }
 
-// ─── Hop Animation ───────────────────────────────────────────
+// ─── Box-by-Box Hopping System ───────────────────────────────
 
-function triggerHopAnimation(color, move) {
+function buildMoveWaypoints(playerColor, prevToken, move) {
   const cs = cellSize;
-  let endX, endY;
-  if (move.type === 'enter' || move.type === 'move') {
-    const [c, r] = TRACK[move.targetTrackPos];
-    endX = c * cs + cs / 2; endY = r * cs + cs / 2;
-  } else if (move.type === 'enterHome' || move.type === 'homeMove') {
-    const [c, r] = HOME_PATHS[color][move.homePos];
-    endX = c * cs + cs / 2; endY = r * cs + cs / 2;
-  } else if (move.type === 'finish') {
-    endX = 7.5 * cs; endY = 7.5 * cs;
-  } else return;
+  const cfg = PLAYER_CONFIG[playerColor];
+  const waypoints = [];
+  if (!prevToken) return waypoints;
 
-  hopAnimations.push({
-    color, x: endX, y: endY,
+  if (move.type === 'enter') {
+    const [c, r] = TRACK[move.targetTrackPos];
+    waypoints.push({ x: c * cs + cs/2, y: r * cs + cs/2 });
+  } else if (move.type === 'move') {
+    const fromPos = prevToken.trackPos;
+    const toPos = move.targetTrackPos;
+    const steps = (toPos - fromPos + 52) % 52;
+    for (let s = 1; s <= steps; s++) {
+      const p = (fromPos + s) % 52;
+      const [c, r] = TRACK[p];
+      waypoints.push({ x: c * cs + cs/2, y: r * cs + cs/2 });
+    }
+  } else if (move.type === 'enterHome') {
+    const fromPos = prevToken.trackPos;
+    const stepsToEntry = (cfg.homeEntryPos - fromPos + 52) % 52;
+    for (let s = 1; s <= stepsToEntry; s++) {
+      const p = (fromPos + s) % 52;
+      const [c, r] = TRACK[p];
+      waypoints.push({ x: c * cs + cs/2, y: r * cs + cs/2 });
+    }
+    for (let h = 0; h <= move.homePos; h++) {
+      const [c, r] = HOME_PATHS[playerColor][h];
+      waypoints.push({ x: c * cs + cs/2, y: r * cs + cs/2 });
+    }
+  } else if (move.type === 'homeMove') {
+    const fromHome = prevToken.homePos;
+    for (let h = fromHome + 1; h <= move.homePos; h++) {
+      const [c, r] = HOME_PATHS[playerColor][h];
+      waypoints.push({ x: c * cs + cs/2, y: r * cs + cs/2 });
+    }
+  } else if (move.type === 'finish') {
+    if (prevToken.state === 'active') {
+      const fromPos = prevToken.trackPos;
+      const stepsToEntry = (cfg.homeEntryPos - fromPos + 52) % 52;
+      for (let s = 1; s <= stepsToEntry; s++) {
+        const p = (fromPos + s) % 52;
+        const [c, r] = TRACK[p];
+        waypoints.push({ x: c * cs + cs/2, y: r * cs + cs/2 });
+      }
+      for (let h = 0; h <= 4; h++) {
+        const [c, r] = HOME_PATHS[playerColor][h];
+        waypoints.push({ x: c * cs + cs/2, y: r * cs + cs/2 });
+      }
+      waypoints.push({ x: 7.5 * cs, y: 7.5 * cs });
+    } else if (prevToken.state === 'homeColumn') {
+      for (let h = prevToken.homePos + 1; h <= 4; h++) {
+        const [c, r] = HOME_PATHS[playerColor][h];
+        waypoints.push({ x: c * cs + cs/2, y: r * cs + cs/2 });
+      }
+      waypoints.push({ x: 7.5 * cs, y: 7.5 * cs });
+    }
+  }
+
+  return waypoints;
+}
+
+function startBoxByBoxHop(data) {
+  if (activePawnHop) finishActiveHop();
+
+  const prevTok = tokens[data.playerColor]?.[data.move.tokenIndex];
+  const waypoints = buildMoveWaypoints(data.playerColor, prevTok, data.move);
+
+  validMoves = [];
+  diceRolled = false;
+  diceValue = null;
+
+  if (waypoints.length > 0 && prevTok) {
+    const cs = cellSize;
+    let startX, startY;
+    if (prevTok.state === 'home') {
+      const b = HOME_BASES[data.playerColor][data.move.tokenIndex];
+      startX = b[0] * cs; startY = b[1] * cs;
+    } else if (prevTok.state === 'active') {
+      const [c, r] = TRACK[prevTok.trackPos];
+      startX = c * cs + cs/2; startY = r * cs + cs/2;
+    } else if (prevTok.state === 'homeColumn') {
+      const [c, r] = HOME_PATHS[data.playerColor][prevTok.homePos];
+      startX = c * cs + cs/2; startY = r * cs + cs/2;
+    } else {
+      startX = waypoints[0].x; startY = waypoints[0].y;
+    }
+
+    activePawnHop = {
+      color: data.playerColor,
+      tokenIndex: data.move.tokenIndex,
+      waypoints,
+      currentStepIndex: 0,
+      startX,
+      startY,
+      stepStartTime: Date.now(),
+      stepDuration: 135,
+      finalTokens: data.tokens,
+      captured: data.captured,
+      tokenFinished: data.tokenFinished
+    };
+  } else {
+    tokens = data.tokens;
+    playSound('hop');
+    if (data.captured) playSound('capture');
+    updateTurnUI();
+    renderGamePlayers();
+  }
+}
+
+function updateAndDrawActiveHop(now) {
+  if (!activePawnHop) return;
+  const ah = activePawnHop;
+  const elapsed = now - ah.stepStartTime;
+  const t = Math.min(1, elapsed / ah.stepDuration);
+
+  const target = ah.waypoints[ah.currentStepIndex];
+  if (!target) {
+    finishActiveHop();
+    return;
+  }
+
+  const curX = ah.startX + (target.x - ah.startX) * t;
+  const curY = ah.startY + (target.y - ah.startY) * t;
+
+  const bounceH = 16;
+  const hopY = curY - Math.sin(t * Math.PI) * bounceH;
+  const hopScale = 1 + 0.18 * Math.sin(t * Math.PI);
+
+  // Ground shadow beneath hopping piece
+  const shadowScale = Math.max(0.55, 1 - 0.35 * Math.sin(t * Math.PI));
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(curX, curY + 4, cellSize * 0.35 * shadowScale, cellSize * 0.20 * shadowScale, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+  ctx.fill();
+  ctx.restore();
+
+  drawNumberedPawn(curX, hopY, ah.color, ah.tokenIndex + 1, false, hopScale, 10);
+
+  if (t >= 1) {
+    playSound('hop');
+    addLandingRipple(target.x, target.y, ah.color);
+
+    ah.currentStepIndex++;
+    if (ah.currentStepIndex < ah.waypoints.length) {
+      ah.startX = target.x;
+      ah.startY = target.y;
+      ah.stepStartTime = now;
+    } else {
+      finishActiveHop();
+    }
+  }
+}
+
+function finishActiveHop() {
+  if (!activePawnHop) return;
+  const ah = activePawnHop;
+  tokens = ah.finalTokens;
+
+  if (ah.captured) {
+    playSound('capture');
+    const finalWp = ah.waypoints[ah.waypoints.length - 1];
+    if (finalWp) addCaptureParticles(finalWp.x, finalWp.y);
+  }
+  if (ah.tokenFinished) {
+    playSound('win');
+    addCelebrationParticles(7.5 * cellSize, 7.5 * cellSize);
+  }
+
+  activePawnHop = null;
+  updateTurnUI();
+  renderGamePlayers();
+}
+
+function addLandingRipple(x, y, color) {
+  landingRipples.push({
+    x, y, color,
     startTime: Date.now(),
-    duration: 400 // ms
+    duration: 260
   });
 }
 
-function drawHopAnimations() {
-  const now = Date.now();
-  for (let i = hopAnimations.length - 1; i >= 0; i--) {
-    const h = hopAnimations[i];
-    const elapsed = now - h.startTime;
-    if (elapsed > h.duration) { hopAnimations.splice(i, 1); continue; }
-    const t = elapsed / h.duration;
-    // Bounce arc: y offset = -sin(pi*t) * height
-    const bounceH = 20;
-    const yOff = -Math.sin(Math.PI * t) * bounceH;
-    const scale = 1 + 0.3 * Math.sin(Math.PI * t);
-    const clr = COLORS[h.color] || COLORS.red;
+function updateAndDrawLandingRipples(now) {
+  for (let i = landingRipples.length - 1; i >= 0; i--) {
+    const r = landingRipples[i];
+    const elapsed = now - r.startTime;
+    if (elapsed > r.duration) {
+      landingRipples.splice(i, 1);
+      continue;
+    }
+    const t = elapsed / r.duration;
+    const rad = cellSize * (0.2 + t * 0.45);
+    const alpha = (1 - t) * 0.7;
+    const clr = COLORS[r.color]?.hex || '#ffc93c';
 
     ctx.save();
-    ctx.translate(h.x, h.y + yOff);
-    ctx.scale(scale, scale);
-    // Draw a glowing ring
     ctx.beginPath();
-    ctx.arc(0, 0, cellSize * 0.5, 0, Math.PI * 2);
-    ctx.fillStyle = clr.hex + '44';
-    ctx.fill();
-    ctx.strokeStyle = clr.hex;
-    ctx.lineWidth = 3;
+    ctx.arc(r.x, r.y, rad, 0, Math.PI * 2);
+    ctx.strokeStyle = clr;
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = 2.5 * (1 - t * 0.5);
     ctx.stroke();
     ctx.restore();
   }
@@ -854,34 +1018,64 @@ function drawPlayerBase(col, row, w, h, clr) {
 
   // Vibrant quadrant
   const grad = ctx.createRadialGradient(x + bw/2, y + bh/2, 20, x + bw/2, y + bh/2, bw * 0.7);
-  grad.addColorStop(0, ci.hex + 'cc');
+  grad.addColorStop(0, ci.hex + 'dd');
   grad.addColorStop(1, ci.dark);
   ctx.fillStyle = grad;
   ctx.fillRect(x, y, bw, bh);
 
-  // Gold inner rim
+  // Gold outer frame
   ctx.strokeStyle = '#ffc93c';
   ctx.lineWidth = 2.5;
-  ctx.strokeRect(x + 6, y + 6, bw - 12, bh - 12);
+  ctx.strokeRect(x + 2, y + 2, bw - 4, bh - 4);
 
-  // Color name
+  // White inner rounded plate for chips
+  const plateX = x + cs * 0.85, plateY = y + cs * 0.85;
+  const plateW = bw - cs * 1.7, plateH = bh - cs * 1.7;
+  ctx.save();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  if (ctx.roundRect) {
+    ctx.roundRect(plateX, plateY, plateW, plateH, 16);
+  } else {
+    ctx.rect(plateX, plateY, plateW, plateH);
+  }
+  ctx.fill();
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+
+  // Color name banner
   ctx.fillStyle = '#fff';
-  ctx.font = `800 ${Math.floor(cs * 0.34)}px sans-serif`;
+  ctx.font = `800 ${Math.floor(cs * 0.32)}px sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(ci.name.toUpperCase(), x + bw/2, y + 22);
+  ctx.fillText(ci.name.toUpperCase(), x + bw/2, y + cs * 0.45);
 
   // 4 chip docks
   HOME_BASES[clr].forEach(([bc, br], idx) => {
     const bx = bc * cs, by = br * cs;
-    const rad = cs * 0.65;
+    const rad = cs * 0.44;
+
+    const isDockOccupied = tokens[clr] && tokens[clr][idx] && tokens[clr][idx].state === 'home';
+
+    // Outer dock circle
     ctx.beginPath(); ctx.arc(bx, by, rad, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
-    ctx.strokeStyle = '#ffc93c'; ctx.lineWidth = 1.8; ctx.stroke();
-    // Number label in dock
-    ctx.fillStyle = ci.hex + '88';
-    ctx.font = `900 ${Math.floor(cs * 0.5)}px sans-serif`;
-    ctx.fillText(String(idx + 1), bx, by + 2);
+    ctx.fillStyle = ci.light || '#f8fafc'; ctx.fill();
+    ctx.strokeStyle = ci.hex; ctx.lineWidth = 2.5; ctx.stroke();
+
+    // Inner dock ring
+    ctx.beginPath(); ctx.arc(bx, by, rad * 0.7, 0, Math.PI * 2);
+    ctx.fillStyle = ci.hex + '22'; ctx.fill();
+    ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 1; ctx.stroke();
+
+    // Faint number label when pawn has moved out
+    if (!isDockOccupied) {
+      ctx.fillStyle = ci.hex + '99';
+      ctx.font = `800 ${Math.floor(cs * 0.36)}px sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(idx + 1), bx, by);
+    }
   });
 }
 
@@ -958,12 +1152,14 @@ function drawCenterRoulette() {
 // ─── Pawn Drawing with Numbers & Stacking ────────────────────
 
 function getAllPawnsAtPosition(type, trackPos, homeColor, homePos) {
-  // Returns array of { color, tokenIndex } at the same cell
   const results = [];
   for (const clr of COLOR_ORDER) {
     const toks = tokens[clr]; if (!toks) continue;
     for (let i = 0; i < 4; i++) {
       const t = toks[i];
+      // Skip if this token is currently in the middle of a hop animation
+      if (activePawnHop && activePawnHop.color === clr && activePawnHop.tokenIndex === i) continue;
+
       if (type === 'track' && t.state === 'active' && t.trackPos === trackPos) {
         results.push({ color: clr, tokenIndex: i });
       } else if (type === 'home' && t.state === 'home' && clr === homeColor) {
@@ -980,8 +1176,7 @@ function drawAllPawns() {
   const cs = cellSize;
   const myColor = getMyPlayer()?.color;
   const drawnTrack = new Set();
-  const drawnHome = {};
-  const drawnHomeCol = {};
+  const drawnHomeCol = new Set();
 
   for (const clr of COLOR_ORDER) {
     const toks = tokens[clr]; if (!toks) continue;
@@ -990,17 +1185,20 @@ function drawAllPawns() {
       const tok = toks[i];
       if (tok.state === 'finished') continue;
 
+      // Skip the currently hopping pawn — it is rendered by updateAndDrawActiveHop()
+      if (activePawnHop && activePawnHop.color === clr && activePawnHop.tokenIndex === i) continue;
+
       if (tok.state === 'home') {
         const base = HOME_BASES[clr][i];
         const px = base[0] * cs, py = base[1] * cs;
         const isSelectable = isMyTurn && clr === myColor && validMoves.some(m => m.tokenIndex === i);
-        // Bounce animation for home pawns
-        const bounce = Math.sin(Date.now() / 600 + i) * 2;
-        drawNumberedPawn(px, py + bounce, clr, i + 1, isSelectable, 1, 0);
+        // Only bob when it's your turn and this pawn can be chosen to leave base
+        const bob = isSelectable ? -Math.abs(Math.sin(Date.now() / 180)) * 3.5 : 0;
+        drawNumberedPawn(px, py + bob, clr, i + 1, isSelectable, 1, 0);
 
       } else if (tok.state === 'active') {
         const key = `track_${tok.trackPos}`;
-        if (drawnTrack.has(key)) continue; // already drawn stacked group
+        if (drawnTrack.has(key)) continue;
         drawnTrack.add(key);
 
         const group = getAllPawnsAtPosition('track', tok.trackPos, null, null);
@@ -1009,19 +1207,31 @@ function drawAllPawns() {
 
         group.forEach((g, stackIdx) => {
           const isSelectable = isMyTurn && g.color === myColor && validMoves.some(m => m.tokenIndex === g.tokenIndex);
-          // Stack offset: shift each pawn slightly
-          const offsetX = (stackIdx % 2) * 10 - (group.length > 1 ? 5 : 0);
-          const offsetY = Math.floor(stackIdx / 2) * 10 - (group.length > 2 ? 5 : 0);
-          const scale = group.length > 1 ? 0.75 : 1;
-          // Idle bounce
-          const bounce = Math.sin(Date.now() / 500 + g.tokenIndex * 1.5) * 1.5;
-          drawNumberedPawn(cx + offsetX, cy + offsetY + bounce, g.color, g.tokenIndex + 1, isSelectable, scale, stackIdx);
+          const bob = isSelectable ? -Math.abs(Math.sin(Date.now() / 180)) * 3.5 : 0;
+
+          // Symmetric, perfectly aligned multi-piece clustering
+          let offsetX = 0, offsetY = 0, scale = 1;
+          if (group.length === 2) {
+            scale = 0.72;
+            offsetX = stackIdx === 0 ? -6 : 6;
+          } else if (group.length === 3) {
+            scale = 0.65;
+            if (stackIdx === 0) { offsetY = -6; }
+            else if (stackIdx === 1) { offsetX = -6.5; offsetY = 5; }
+            else { offsetX = 6.5; offsetY = 5; }
+          } else if (group.length >= 4) {
+            scale = 0.6;
+            offsetX = (stackIdx % 2 === 0 ? -6 : 6);
+            offsetY = (stackIdx < 2 ? -6 : 6);
+          }
+
+          drawNumberedPawn(cx + offsetX, cy + offsetY + bob, g.color, g.tokenIndex + 1, isSelectable, scale, stackIdx);
         });
 
       } else if (tok.state === 'homeColumn') {
         const key = `hc_${clr}_${tok.homePos}`;
-        if (drawnHomeCol[key]) continue;
-        drawnHomeCol[key] = true;
+        if (drawnHomeCol.has(key)) continue;
+        drawnHomeCol.add(key);
 
         const group = getAllPawnsAtPosition('homeColumn', null, clr, tok.homePos);
         const [c, r] = HOME_PATHS[clr][tok.homePos];
@@ -1029,9 +1239,24 @@ function drawAllPawns() {
 
         group.forEach((g, stackIdx) => {
           const isSelectable = isMyTurn && g.color === myColor && validMoves.some(m => m.tokenIndex === g.tokenIndex);
-          const offsetX = stackIdx * 6 - (group.length > 1 ? 3 : 0);
-          const bounce = Math.sin(Date.now() / 500 + g.tokenIndex) * 1.5;
-          drawNumberedPawn(cx + offsetX, cy + bounce, g.color, g.tokenIndex + 1, isSelectable, group.length > 1 ? 0.8 : 1, stackIdx);
+          const bob = isSelectable ? -Math.abs(Math.sin(Date.now() / 180)) * 3.5 : 0;
+
+          let offsetX = 0, offsetY = 0, scale = 1;
+          if (group.length === 2) {
+            scale = 0.72;
+            offsetX = stackIdx === 0 ? -6 : 6;
+          } else if (group.length === 3) {
+            scale = 0.65;
+            if (stackIdx === 0) { offsetY = -6; }
+            else if (stackIdx === 1) { offsetX = -6.5; offsetY = 5; }
+            else { offsetX = 6.5; offsetY = 5; }
+          } else if (group.length >= 4) {
+            scale = 0.6;
+            offsetX = (stackIdx % 2 === 0 ? -6 : 6);
+            offsetY = (stackIdx < 2 ? -6 : 6);
+          }
+
+          drawNumberedPawn(cx + offsetX, cy + offsetY + bob, g.color, g.tokenIndex + 1, isSelectable, scale, stackIdx);
         });
       }
     }
@@ -1040,37 +1265,36 @@ function drawAllPawns() {
 
 function drawNumberedPawn(x, y, clr, num, isSelectable, scale = 1, stackOrder = 0) {
   const cs = cellSize;
-  const rad = cs * 0.42 * scale;
+  const rad = cs * 0.40 * scale;
   const ci = COLORS[clr];
 
   ctx.save();
 
   // Selection halo - golden pulsing ring
   if (isSelectable) {
-    const pulse = (Math.sin(Date.now() / 150) + 1) / 2;
+    const pulse = (Math.sin(Date.now() / 140) + 1) / 2;
     ctx.beginPath();
-    ctx.arc(x, y, rad + 6 + pulse * 5, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255, 215, 0, ${0.35 + pulse * 0.45})`;
+    ctx.arc(x, y, rad + 5 + pulse * 4, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255, 215, 0, ${0.35 + pulse * 0.4})`;
     ctx.fill();
-    // Outer glow ring
-    ctx.strokeStyle = `rgba(255, 255, 255, ${0.5 + pulse * 0.5})`;
+    ctx.strokeStyle = `rgba(255, 255, 255, ${0.6 + pulse * 0.4})`;
     ctx.lineWidth = 2;
     ctx.stroke();
   }
 
-  // Drop shadow
+  // Soft drop shadow
   ctx.beginPath();
-  ctx.arc(x + 1.5, y + 3.5, rad, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+  ctx.arc(x + 1, y + 2.5, rad, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
   ctx.fill();
 
-  // Gold outer ring
+  // Outer gold rim
   ctx.beginPath();
   ctx.arc(x, y, rad, 0, Math.PI * 2);
   ctx.fillStyle = '#ffc93c';
   ctx.fill();
-  ctx.strokeStyle = '#fff';
-  ctx.lineWidth = 1.5 * scale;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = Math.max(1, 1.4 * scale);
   ctx.stroke();
 
   // Colored jewel core
@@ -1085,31 +1309,48 @@ function drawNumberedPawn(x, y, clr, num, isSelectable, scale = 1, stackOrder = 
 
   // Specular highlight
   ctx.beginPath();
-  ctx.arc(x - rad * 0.3, y - rad * 0.3, rad * 0.22, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+  ctx.arc(x - rad * 0.28, y - rad * 0.28, rad * 0.22, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
   ctx.fill();
 
-  // NUMBER label (bold white number)
-  ctx.fillStyle = '#fff';
-  ctx.font = `900 ${Math.floor(rad * 1.1)}px sans-serif`;
+  // Crisp centered white number label
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `900 ${Math.floor(rad * 1.15)}px sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.shadowColor = 'rgba(0,0,0,0.6)';
-  ctx.shadowBlur = 3;
-  ctx.fillText(String(num), x, y + 1);
+  ctx.shadowColor = 'rgba(0,0,0,0.7)';
+  ctx.shadowBlur = 2.5;
+  ctx.fillText(String(num), x, y);
   ctx.shadowBlur = 0;
 
   ctx.restore();
 }
 
-function addCaptureParticles() {
-  for (let i = 0; i < 20; i++) {
+function addCaptureParticles(cx = 300, cy = 300) {
+  for (let i = 0; i < 24; i++) {
+    const angle = (Math.PI * 2 * i) / 24 + Math.random() * 0.2;
+    const speed = Math.random() * 6 + 3;
     particles.push({
-      x: 300, y: 300,
-      vx: (Math.random() - 0.5) * 10,
-      vy: (Math.random() - 0.5) * 10,
+      x: cx, y: cy,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
       color: ['#ffc93c','#ff2d55','#34d399','#60a5fa'][Math.floor(Math.random()*4)],
-      size: Math.random() * 4 + 2,
+      size: Math.random() * 4 + 2.5,
+      alpha: 1
+    });
+  }
+}
+
+function addCelebrationParticles(cx = 300, cy = 300) {
+  for (let i = 0; i < 30; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = Math.random() * 7 + 2;
+    particles.push({
+      x: cx, y: cy,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 2,
+      color: ['#ffc93c','#ffe066','#ffffff','#34d399'][Math.floor(Math.random()*4)],
+      size: Math.random() * 5 + 2,
       alpha: 1
     });
   }
