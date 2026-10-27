@@ -13,41 +13,41 @@
   --font-casino: 'Cinzel', 'Times New Roman', serif;
   --font-body: 'Outfit', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 
-  /* Casino Royal Colors */
-  --felt-green:     #0a5c30;
-  --felt-green-mid: #0f7a3f;
-  --felt-green-dark:#083d1f;
-  --felt-texture:   radial-gradient(circle at 50% 30%, #0f7a3f 0%, #0a5c30 60%, #062e18 100%);
+  /* Modern Royal Blue & Casino Palette */
+  --felt-green:     #0a2e6b;
+  --felt-green-mid: #0f4c81;
+  --felt-green-dark:#041433;
+  --felt-texture:   radial-gradient(circle at 50% 30%, #0f4c81 0%, #0a2e6b 55%, #031433 100%);
 
   /* Rich Gold Palette */
   --gold-primary:   #ffc93c;
   --gold-bright:    #ffe066;
   --gold-light:     #fff2cc;
-  --gold-dark:      #91721e;
-  --gold-gradient:  linear-gradient(135deg, #f9df7b 0%, #d4af37 50%, #aa8010 100%);
-  --gold-bevel:     linear-gradient(180deg, #ffe8a3 0%, #d4af37 50%, #87620a 100%);
-  --gold-glow:      rgba(212, 175, 55, 0.45);
+  --gold-dark:      #b45309;
+  --gold-gradient:  linear-gradient(135deg, #ffd200 0%, #f59e0b 50%, #d97706 100%);
+  --gold-bevel:     linear-gradient(180deg, #ffe8a3 0%, #f59e0b 50%, #b45309 100%);
+  --gold-glow:      rgba(245, 158, 11, 0.45);
 
-  /* Deep Mahogany & Velvet */
-  --mahogany-dark:  #1e0b07;
-  --mahogany-mid:   #34150d;
-  --mahogany-border:#5c2918;
-  --velvet-burgundy:#3b0a15;
+  /* Royal Navy Framing */
+  --mahogany-dark:  #040e21;
+  --mahogany-mid:   #0d2244;
+  --mahogany-border:#1e3a6d;
+  --velvet-burgundy:#0b1e3d;
 
-  /* Player Jewel Colors */
-  --red:       #ff2d55;
-  --red-glow:  rgba(225, 29, 72, 0.45);
-  --green:     #34d399;
-  --green-glow:rgba(16, 185, 129, 0.45);
-  --yellow:    #fbbf24;
-  --yellow-glow:rgba(245, 158, 11, 0.45);
-  --blue:      #60a5fa;
-  --blue-glow: rgba(37, 99, 235, 0.45);
+  /* Classic High-Contrast Player Colors */
+  --red:       #e52521;
+  --red-glow:  rgba(229, 37, 33, 0.45);
+  --green:     #0f9d58;
+  --green-glow:rgba(15, 157, 88, 0.45);
+  --yellow:    #f5b000;
+  --yellow-glow:rgba(245, 176, 0, 0.45);
+  --blue:      #0084ff;
+  --blue-glow: rgba(0, 132, 255, 0.45);
 
   /* Cards & Surface */
-  --card-bg:          rgba(10, 50, 30, 0.85);
-  --card-border:      rgba(212, 175, 55, 0.35);
-  --card-border-glow: rgba(245, 215, 127, 0.5);
+  --card-bg:          rgba(8, 28, 62, 0.88);
+  --card-border:      rgba(255, 201, 60, 0.35);
+  --card-border-glow: rgba(245, 158, 11, 0.5);
 
   --text-primary:   #ffffff;
   --text-secondary: #c5d3cb;

@@ -433,11 +433,33 @@ function renderVoiceRoster(voiceUsers) {
 const COLOR_ORDER = ['red', 'green', 'yellow', 'blue'];
 
 const COLORS = {
-  red:    { hex: '#ff2d55', light: '#ffe0e6', dark: '#c41040', border: '#ff6b8a', name: 'Ruby' },
-  green:  { hex: '#34d399', light: '#d1fae5', dark: '#059669', border: '#6ee7b7', name: 'Emerald' },
-  yellow: { hex: '#fbbf24', light: '#fef3c7', dark: '#d97706', border: '#fcd34d', name: 'Gold' },
-  blue:   { hex: '#60a5fa', light: '#dbeafe', dark: '#2563eb', border: '#93c5fd', name: 'Sapphire' }
+  red:    { hex: '#e52521', light: '#fee2e2', dark: '#991b1b', border: '#fca5a5', name: 'Red' },
+  green:  { hex: '#0f9d58', light: '#dcfce7', dark: '#166534', border: '#86efac', name: 'Green' },
+  yellow: { hex: '#f5b000', light: '#fef3c7', dark: '#b45309', border: '#fde68a', name: 'Yellow' },
+  blue:   { hex: '#0084ff', light: '#dbeafe', dark: '#1d4ed8', border: '#93c5fd', name: 'Blue' }
 };
+
+let currentRotationAngle = 1.5 * Math.PI; // Default: Red at lower-left
+
+function getBoardRotationAngle(color) {
+  switch (color) {
+    case 'red':    return 1.5 * Math.PI; // Red at Lower-Left
+    case 'green':  return 1.0 * Math.PI; // Green at Lower-Left
+    case 'yellow': return 0.5 * Math.PI; // Yellow at Lower-Left
+    case 'blue':   return 0;             // Blue at Lower-Left
+    default:       return 1.5 * Math.PI;
+  }
+}
+
+function getPlayerDisplayName(color) {
+  const p = players.find(player => player.color === color);
+  if (!p) return color.toUpperCase();
+  const isMe = p.id === myId;
+  if (isMe) {
+    return 'You';
+  }
+  return p.name || 'Player';
+}
 
 const SAFE_POSITIONS = [0, 8, 13, 21, 26, 34, 39, 47];
 
@@ -754,12 +776,25 @@ function initCanvas() {
 
 function gameLoop() {
   const now = Date.now();
-  rouletteAngle += 0.012;
+  const myColor = getMyPlayer()?.color;
+  currentRotationAngle = getBoardRotationAngle(myColor);
+
+  ctx.clearRect(0, 0, boardPx, boardPx);
+
+  // Apply board rotation so current player's base is ALWAYS in the lower-left corner
+  ctx.save();
+  ctx.translate(boardPx / 2, boardPx / 2);
+  ctx.rotate(currentRotationAngle);
+  ctx.translate(-boardPx / 2, -boardPx / 2);
+
   drawBoard();
   drawAllPawns();
   updateAndDrawActiveHop(now);
   updateAndDrawLandingRipples(now);
   updateAndDrawParticles();
+
+  ctx.restore();
+
   requestAnimationFrame(gameLoop);
 }
 
@@ -977,20 +1012,16 @@ function updateAndDrawLandingRipples(now) {
 function drawBoard() {
   const cs = cellSize;
 
-  // Bright green felt
-  const bg = ctx.createRadialGradient(300, 300, 20, 300, 300, 360);
-  bg.addColorStop(0, '#0f7a3f');
-  bg.addColorStop(0.7, '#0a5c30');
-  bg.addColorStop(1, '#062e18');
-  ctx.fillStyle = bg;
+  // Crisp, clean white board base
+  ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, boardPx, boardPx);
 
-  // Gold border
-  ctx.strokeStyle = '#ffc93c';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(3, 3, boardPx - 6, boardPx - 6);
+  // Elegant golden board boundary
+  ctx.strokeStyle = '#d4af37';
+  ctx.lineWidth = 3.5;
+  ctx.strokeRect(2, 2, boardPx - 4, boardPx - 4);
 
-  // Player bases
+  // 4 Player corner bases
   drawPlayerBase(0, 0, 6, 6, 'red');
   drawPlayerBase(9, 0, 6, 6, 'green');
   drawPlayerBase(9, 9, 6, 6, 'yellow');
@@ -1007,8 +1038,8 @@ function drawBoard() {
     HOME_PATHS[clr].forEach(([c, r], idx) => drawHomePathTile(c, r, clr, idx));
   }
 
-  // Center
-  drawCenterRoulette();
+  // Clean 4-Color Home Triangles & Central Trophy
+  drawCenterLudoTriangles();
 }
 
 function drawPlayerBase(col, row, w, h, clr) {
@@ -1016,17 +1047,14 @@ function drawPlayerBase(col, row, w, h, clr) {
   const x = col * cs, y = row * cs, bw = w * cs, bh = h * cs;
   const ci = COLORS[clr];
 
-  // Vibrant quadrant
-  const grad = ctx.createRadialGradient(x + bw/2, y + bh/2, 20, x + bw/2, y + bh/2, bw * 0.7);
-  grad.addColorStop(0, ci.hex + 'dd');
-  grad.addColorStop(1, ci.dark);
-  ctx.fillStyle = grad;
+  // Base background in solid clean vibrant color
+  ctx.fillStyle = ci.hex;
   ctx.fillRect(x, y, bw, bh);
 
-  // Gold outer frame
+  // Outer gold frame
   ctx.strokeStyle = '#ffc93c';
-  ctx.lineWidth = 2.5;
-  ctx.strokeRect(x + 2, y + 2, bw - 4, bh - 4);
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x + 1, y + 1, bw - 2, bh - 2);
 
   // White inner rounded plate for chips
   const plateX = x + cs * 0.85, plateY = y + cs * 0.85;
@@ -1045,12 +1073,42 @@ function drawPlayerBase(col, row, w, h, clr) {
   ctx.stroke();
   ctx.restore();
 
-  // Color name banner
-  ctx.fillStyle = '#fff';
-  ctx.font = `800 ${Math.floor(cs * 0.32)}px sans-serif`;
+  // Player Name Banner (clean dark pill badge, rendered upright)
+  const displayName = getPlayerDisplayName(clr);
+  const p = players.find(player => player.color === clr);
+  const isMe = p && p.id === myId;
+  const avatar = p?.avatar || (clr === 'red' ? '👑' : '🤖');
+
+  ctx.save();
+  ctx.translate(x + bw / 2, y + 20);
+  ctx.rotate(-currentRotationAngle);
+
+  ctx.font = '800 13px "Outfit", sans-serif';
+  const labelText = `${avatar} ${displayName}`;
+  const textWidth = ctx.measureText(labelText).width;
+  const pillW = Math.max(76, Math.min(bw - 24, textWidth + 24));
+  const pillH = 26;
+
+  ctx.beginPath();
+  if (ctx.roundRect) {
+    ctx.roundRect(-pillW / 2, -pillH / 2, pillW, pillH, 13);
+  } else {
+    ctx.rect(-pillW / 2, -pillH / 2, pillW, pillH);
+  }
+  ctx.fillStyle = isMe ? 'rgba(0, 0, 0, 0.7)' : 'rgba(0, 0, 0, 0.45)';
+  ctx.fill();
+  ctx.strokeStyle = isMe ? '#ffc93c' : 'rgba(255, 255, 255, 0.5)';
+  ctx.lineWidth = isMe ? 2 : 1.2;
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(ci.name.toUpperCase(), x + bw/2, y + cs * 0.45);
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
+  ctx.shadowBlur = 3;
+  ctx.fillText(labelText, 0, 0);
+  ctx.shadowBlur = 0;
+  ctx.restore();
 
   // 4 chip docks
   HOME_BASES[clr].forEach(([bc, br], idx) => {
@@ -1071,10 +1129,14 @@ function drawPlayerBase(col, row, w, h, clr) {
 
     // Faint number label when pawn has moved out
     if (!isDockOccupied) {
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(-currentRotationAngle);
       ctx.fillStyle = ci.hex + '99';
       ctx.font = `800 ${Math.floor(cs * 0.36)}px sans-serif`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(String(idx + 1), bx, by);
+      ctx.fillText(String(idx + 1), 0, 0);
+      ctx.restore();
     }
   });
 }
@@ -1085,26 +1147,30 @@ function drawTrackTile(col, row, idx) {
   const isSafe = SAFE_POSITIONS.includes(idx);
 
   if (isSafe) {
-    // Bright yellow-gold safe tile with pulsing glow
-    const pulse = (Math.sin(Date.now() / 400) + 1) / 2;
-    ctx.fillStyle = `rgba(255, 200, 60, ${0.6 + pulse * 0.4})`;
-    ctx.fillRect(x + 1, y + 1, cs - 2, cs - 2);
-    ctx.strokeStyle = '#ffc93c';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(x + 1, y + 1, cs - 2, cs - 2);
-    // Star icon
-    ctx.fillStyle = '#fff';
-    ctx.font = `${Math.floor(cs * 0.55)}px sans-serif`;
+    // Clean safe spot with subtle golden hue
+    ctx.fillStyle = '#fffdf0';
+    ctx.fillRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
+
+    // Upright star icon
+    ctx.save();
+    ctx.translate(x + cs / 2, y + cs / 2);
+    ctx.rotate(-currentRotationAngle);
+    ctx.fillStyle = '#f59e0b';
+    ctx.font = `${Math.floor(cs * 0.52)}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('⭐', x + cs / 2, y + cs / 2);
+    ctx.fillText('⭐', 0, 0);
+    ctx.restore();
   } else {
-    // Ivory tile
-    ctx.fillStyle = '#fefefe';
-    ctx.fillRect(x + 1, y + 1, cs - 2, cs - 2);
-    ctx.strokeStyle = '#d4af37';
-    ctx.lineWidth = 0.8;
-    ctx.strokeRect(x + 1, y + 1, cs - 2, cs - 2);
+    // Pure white clean track tile
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
+    ctx.strokeStyle = '#d1d5db';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
   }
 }
 
@@ -1113,39 +1179,114 @@ function drawHomePathTile(col, row, clr, idx) {
   const x = col * cs, y = row * cs;
   const ci = COLORS[clr];
   ctx.fillStyle = ci.hex;
-  ctx.fillRect(x + 1, y + 1, cs - 2, cs - 2);
-  ctx.strokeStyle = '#ffe066';
+  ctx.fillRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
+  ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 1.2;
-  ctx.strokeRect(x + 1, y + 1, cs - 2, cs - 2);
-  // Home path number
-  ctx.fillStyle = 'rgba(255,255,255,0.6)';
-  ctx.font = `700 ${Math.floor(cs * 0.35)}px sans-serif`;
+  ctx.strokeRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
+
+  // Home path step number
+  ctx.save();
+  ctx.translate(x + cs/2, y + cs/2);
+  ctx.rotate(-currentRotationAngle);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+  ctx.font = `800 ${Math.floor(cs * 0.35)}px sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(String(idx + 1), x + cs/2, y + cs/2);
+  ctx.fillText(String(idx + 1), 0, 0);
+  ctx.restore();
 }
 
-function drawCenterRoulette() {
+function drawCenterLudoTriangles() {
   const cs = cellSize;
-  const cx = 7.5 * cs, cy = 7.5 * cs, r = 1.5 * cs;
-  ctx.save(); ctx.translate(cx, cy);
-  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fillStyle = '#0a3d1f'; ctx.fill();
-  ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 3; ctx.stroke();
-  ctx.rotate(rouletteAngle);
-  for (let i = 0; i < 12; i++) {
-    ctx.beginPath(); ctx.moveTo(0, 0);
-    ctx.arc(0, 0, r - 3, (i * Math.PI * 2) / 12, ((i + 1) * Math.PI * 2) / 12);
-    ctx.fillStyle = i % 2 === 0 ? '#c41040' : '#0f172a';
-    ctx.fill(); ctx.strokeStyle = '#d4af37'; ctx.lineWidth = 1; ctx.stroke();
-  }
-  ctx.rotate(-rouletteAngle);
-  ctx.beginPath(); ctx.arc(0, 0, r * 0.45, 0, Math.PI * 2);
-  ctx.fillStyle = '#ffe066'; ctx.fill();
-  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
-  ctx.font = `${Math.floor(cs * 0.65)}px sans-serif`;
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('🏆', 0, 2);
+  const cx = 7.5 * cs, cy = 7.5 * cs;
+  const left = 6 * cs, right = 9 * cs;
+  const top = 6 * cs, bottom = 9 * cs;
+
+  // 1. Red Triangle (Left)
+  ctx.beginPath();
+  ctx.moveTo(left, top);
+  ctx.lineTo(cx, cy);
+  ctx.lineTo(left, bottom);
+  ctx.closePath();
+  ctx.fillStyle = COLORS.red.hex;
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // 2. Green Triangle (Top)
+  ctx.beginPath();
+  ctx.moveTo(left, top);
+  ctx.lineTo(cx, cy);
+  ctx.lineTo(right, top);
+  ctx.closePath();
+  ctx.fillStyle = COLORS.green.hex;
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // 3. Yellow Triangle (Right)
+  ctx.beginPath();
+  ctx.moveTo(right, top);
+  ctx.lineTo(cx, cy);
+  ctx.lineTo(right, bottom);
+  ctx.closePath();
+  ctx.fillStyle = COLORS.yellow.hex;
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // 4. Blue Triangle (Bottom)
+  ctx.beginPath();
+  ctx.moveTo(left, bottom);
+  ctx.lineTo(cx, cy);
+  ctx.lineTo(right, bottom);
+  ctx.closePath();
+  ctx.fillStyle = COLORS.blue.hex;
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Directional arrowheads pointing into center
+  drawTriangleArrow(left + cs * 0.45, cy, 0, '#ffffff');
+  drawTriangleArrow(cx, top + cs * 0.45, Math.PI / 2, '#ffffff');
+  drawTriangleArrow(right - cs * 0.45, cy, Math.PI, '#ffffff');
+  drawTriangleArrow(cx, bottom - cs * 0.45, -Math.PI / 2, '#ffffff');
+
+  // Central Gold Victory Badge
+  ctx.beginPath();
+  ctx.arc(cx, cy, cs * 0.52, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffc93c';
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  // Trophy icon rendered upright
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(-currentRotationAngle);
+  ctx.font = `${Math.floor(cs * 0.58)}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('🏆', 0, 1);
+  ctx.restore();
+}
+
+function drawTriangleArrow(x, y, angle, color) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  ctx.moveTo(-9, -7);
+  ctx.lineTo(7, 0);
+  ctx.lineTo(-9, 7);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
   ctx.restore();
 }
 
@@ -1313,15 +1454,18 @@ function drawNumberedPawn(x, y, clr, num, isSelectable, scale = 1, stackOrder = 
   ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
   ctx.fill();
 
-  // Crisp centered white number label
+  // Crisp centered upright white number label (counter-rotated so it is always right-side up)
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(-currentRotationAngle);
   ctx.fillStyle = '#ffffff';
   ctx.font = `900 ${Math.floor(rad * 1.15)}px sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.shadowColor = 'rgba(0,0,0,0.7)';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
   ctx.shadowBlur = 2.5;
-  ctx.fillText(String(num), x, y);
-  ctx.shadowBlur = 0;
+  ctx.fillText(String(num), 0, 0);
+  ctx.restore();
 
   ctx.restore();
 }
@@ -1373,14 +1517,24 @@ function handleCanvasTap(clientX, clientY) {
   if (!isMyTurn || validMoves.length === 0) return;
   const rect = canvas.getBoundingClientRect();
   const scale = boardPx / rect.width;
-  const mx = (clientX - rect.left) * scale;
-  const my = (clientY - rect.top) * scale;
+  const screenX = (clientX - rect.left) * scale;
+  const screenY = (clientY - rect.top) * scale;
+
+  // Transform screen click back into un-rotated board coordinate space
+  const cx = boardPx / 2, cy = boardPx / 2;
+  const dx = screenX - cx;
+  const dy = screenY - cy;
+  const cos = Math.cos(-currentRotationAngle);
+  const sin = Math.sin(-currentRotationAngle);
+  const mx = cx + (dx * cos - dy * sin);
+  const my = cy + (dx * sin + dy * cos);
+
   const cs = cellSize;
   const myColor = getMyPlayer()?.color;
   if (!myColor || !tokens[myColor]) return;
 
   let best = -1, minDist = Infinity;
-  const hit = Math.max(cs * 0.75, 30);
+  const hit = Math.max(cs * 0.85, 32);
 
   for (const move of validMoves) {
     const ti = move.tokenIndex;
