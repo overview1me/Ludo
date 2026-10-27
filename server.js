@@ -2,6 +2,7 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
+const db = require('./db.js');
 
 const app = express();
 const server = http.createServer(app);
@@ -9,7 +10,29 @@ const io = new Server(server, {
   cors: { origin: '*' }
 });
 
+app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
+
+// ─── REST Endpoints for Profiles & Casino Economy ───────────
+
+app.get('/api/profile/:id', (req, res) => {
+  const profile = db.getProfile(req.params.id);
+  res.json(profile);
+});
+
+app.post('/api/profile', (req, res) => {
+  const { id, username, avatar } = req.body;
+  if (!id) return res.status(400).json({ error: 'Missing player ID' });
+  const updated = db.updateProfile(id, { username, avatar });
+  res.json(updated);
+});
+
+app.post('/api/bonus/claim', (req, res) => {
+  const { id } = req.body;
+  if (!id) return res.status(400).json({ error: 'Missing player ID' });
+  const result = db.claimHourlyBonus(id);
+  res.json(result);
+});
 
 // ─── Constants ──────────────────────────────────────────────
 const COLOR_ORDER = ['red', 'green', 'yellow', 'blue'];
@@ -23,6 +46,14 @@ const PLAYER_CONFIG = {
 
 const SAFE_POSITIONS = [0, 8, 13, 21, 26, 34, 39, 47];
 const TURN_TIMEOUT_SECONDS = 7;
+
+// Coin Reward Values
+const REWARD_FIRST_PLACE = 500;
+const REWARD_SECOND_PLACE = 200;
+const REWARD_THIRD_PLACE = 75;
+const REWARD_CAPTURE = 25;
+const REWARD_TOKEN_HOME = 50;
+const REWARD_ROLL_SIX = 10;
 
 // ─── Room Management ────────────────────────────────────────
 const rooms = new Map();
@@ -242,7 +273,7 @@ function startTurnTimer(room, phase, duration = TURN_TIMEOUT_SECONDS) {
             action: 'move',
             playerColor: activePlayer.color,
             playerName: activePlayer.name,
-            message: `⏱️ Time's up! Auto-moving token for ${activePlayer.name}...`
+            message: `⏱️ Time's up! Auto-moving pawn for ${activePlayer.name}...`
           });
           handleMoveToken(room, activePlayer, bestMove.tokenIndex);
         }
@@ -298,6 +329,8 @@ function selectBestBotMove(moves, tokens, cfg) {
   return bestMove;
 }
 
+// ─── Dice Roll Handler with Casino Rewards ──────────────────
+
 function handleRollDice(room, currentPlayer) {
   clearRoomTimer(room);
 
@@ -305,7 +338,28 @@ function handleRollDice(room, currentPlayer) {
   room.diceValue = diceValue;
   room.diceRolled = true;
 
+  // Track stats
+  if (!room.matchStats) room.matchStats = {};
+  if (!room.matchStats[currentPlayer.color]) {
+    room.matchStats[currentPlayer.color] = { captures: 0, finished: 0, sixes: 0, coinsEarned: 0 };
+  }
+
   if (diceValue === 6) {
+    room.matchStats[currentPlayer.color].sixes++;
+    
+    // Reward for rolling 6
+    if (!currentPlayer.isBot && currentPlayer.persistentId) {
+      const newBal = db.addCoins(currentPlayer.persistentId, REWARD_ROLL_SIX, 'Lucky 6');
+      room.matchStats[currentPlayer.color].coinsEarned += REWARD_ROLL_SIX;
+      io.in(room.code).emit('coinAwarded', {
+        playerColor: currentPlayer.color,
+        playerName: currentPlayer.name,
+        amount: REWARD_ROLL_SIX,
+        reason: 'Lucky 6! 🎲',
+        newBalance: newBal
+      });
+    }
+
     room.consecutiveSixes++;
     if (room.consecutiveSixes >= 3) {
       io.in(room.code).emit('diceRolled', {
@@ -358,16 +412,18 @@ function handleRollDice(room, currentPlayer) {
       handleMoveToken(room, currentPlayer, bestMove.tokenIndex);
     }, 800);
   } else if (validMoves.length === 1) {
-    // Only 1 option -> auto move quickly
+    // Only 1 option -> prompt auto move quickly
     const sock = io.sockets.sockets.get(currentPlayer.id);
     if (sock) sock.emit('validMoves', { moves: validMoves, autoMove: true });
   } else {
-    // Multiple options -> give human player 7-second timer to pick token
+    // Multiple options -> give human player 7-second timer to pick
     const sock = io.sockets.sockets.get(currentPlayer.id);
     if (sock) sock.emit('validMoves', { moves: validMoves, autoMove: false });
     startTurnTimer(room, 'move', TURN_TIMEOUT_SECONDS);
   }
 }
+
+// ─── Token Move Handler with Casino Captures & Finishes ──────
 
 function handleMoveToken(room, currentPlayer, tokenIndex) {
   clearRoomTimer(room);
@@ -378,6 +434,11 @@ function handleMoveToken(room, currentPlayer, tokenIndex) {
 
   const result = executeMove(room, currentPlayer.color, move);
 
+  if (!room.matchStats) room.matchStats = {};
+  if (!room.matchStats[currentPlayer.color]) {
+    room.matchStats[currentPlayer.color] = { captures: 0, finished: 0, sixes: 0, coinsEarned: 0 };
+  }
+
   io.in(room.code).emit('tokenMoved', {
     playerColor: currentPlayer.color,
     move,
@@ -386,20 +447,53 @@ function handleMoveToken(room, currentPlayer, tokenIndex) {
     tokenFinished: result.tokenFinished
   });
 
+  // Handle Capture Reward
   if (result.captured) {
+    room.matchStats[currentPlayer.color].captures++;
     io.in(room.code).emit('tokenCaptured', {
       capturedColor: result.captured.color,
       capturedTokenIndex: result.captured.tokenIndex,
       byColor: currentPlayer.color
     });
+
+    if (!currentPlayer.isBot && currentPlayer.persistentId) {
+      const newBal = db.addCoins(currentPlayer.persistentId, REWARD_CAPTURE, 'Token Captured');
+      room.matchStats[currentPlayer.color].coinsEarned += REWARD_CAPTURE;
+      io.in(room.code).emit('coinAwarded', {
+        playerColor: currentPlayer.color,
+        playerName: currentPlayer.name,
+        amount: REWARD_CAPTURE,
+        reason: 'Bounty Capture! ⚔️',
+        newBalance: newBal
+      });
+    }
   }
 
+  // Handle Token Finished Reward
+  if (result.tokenFinished) {
+    room.matchStats[currentPlayer.color].finished++;
+    if (!currentPlayer.isBot && currentPlayer.persistentId) {
+      const newBal = db.addCoins(currentPlayer.persistentId, REWARD_TOKEN_HOME, 'Token Home');
+      room.matchStats[currentPlayer.color].coinsEarned += REWARD_TOKEN_HOME;
+      io.in(room.code).emit('coinAwarded', {
+        playerColor: currentPlayer.color,
+        playerName: currentPlayer.name,
+        amount: REWARD_TOKEN_HOME,
+        reason: 'Pawn Home! 🏰',
+        newBalance: newBal
+      });
+    }
+  }
+
+  // Handle All Finished / Game Over
   if (result.allFinished) {
     room.winners.push(currentPlayer.color);
+    const rank = room.winners.length;
+
     io.in(room.code).emit('playerFinished', {
       playerColor: currentPlayer.color,
       playerName: currentPlayer.name,
-      rank: room.winners.length
+      rank
     });
 
     const activePlayers = room.players.filter(p => !room.winners.includes(p.color));
@@ -409,7 +503,54 @@ function handleMoveToken(room, currentPlayer, tokenIndex) {
       }
       room.gameOver = true;
       clearRoomTimer(room);
-      io.in(room.code).emit('gameOver', { winners: room.winners, players: room.players });
+
+      // Finalize match stats & award casino placements
+      const rewardsSummary = [];
+      const placementCoins = [REWARD_FIRST_PLACE, REWARD_SECOND_PLACE, REWARD_THIRD_PLACE, 0];
+
+      room.players.forEach(p => {
+        const pRank = room.winners.indexOf(p.color) + 1 || room.players.length;
+        const placeReward = placementCoins[pRank - 1] || 0;
+        const pStats = room.matchStats[p.color] || { captures: 0, finished: 0, sixes: 0, coinsEarned: 0 };
+        const totalCoinsWon = pStats.coinsEarned + placeReward;
+
+        if (!p.isBot && p.persistentId) {
+          db.recordGameStats(p.persistentId, {
+            rank: pRank,
+            playersCount: room.players.length,
+            coinsEarned: placeReward,
+            captures: pStats.captures,
+            finished: pStats.finished,
+            sixes: pStats.sixes,
+            roomCode: room.code
+          });
+          const updatedProfile = db.getProfile(p.persistentId);
+          const userSock = io.sockets.sockets.get(p.id);
+          if (userSock) {
+            userSock.emit('profileUpdated', updatedProfile);
+          }
+        }
+
+        rewardsSummary.push({
+          color: p.color,
+          name: p.name,
+          avatar: p.avatar || '👑',
+          rank: pRank,
+          placeReward,
+          inGameCoins: pStats.coinsEarned,
+          totalCoinsWon,
+          captures: pStats.captures,
+          finished: pStats.finished
+        });
+      });
+
+      rewardsSummary.sort((a, b) => a.rank - b.rank);
+
+      io.in(room.code).emit('gameOver', {
+        winners: room.winners,
+        players: room.players,
+        rewardsSummary
+      });
       return;
     }
   }
@@ -445,13 +586,31 @@ function handleMoveToken(room, currentPlayer, tokenIndex) {
 // ─── Socket.IO Handler ─────────────────────────────────────
 
 io.on('connection', (socket) => {
-  socket.on('createRoom', ({ playerName }) => {
+
+  // Create Room
+  socket.on('createRoom', ({ playerName, persistentId, avatar }) => {
     const name = (playerName || 'Player 1').trim().slice(0, 15);
     const roomCode = generateRoomCode();
+    const pid = persistentId || `usr_${Date.now()}`;
+    const userAvatar = avatar || '👑';
+
+    // Ensure profile exists in storage
+    const profile = db.getProfile(pid, name);
+    if (avatar) db.updateProfile(pid, { avatar });
+
     const room = {
       code: roomCode,
       hostId: socket.id,
-      players: [{ id: socket.id, name, color: 'red', isBot: false }],
+      players: [{
+        id: socket.id,
+        persistentId: pid,
+        name,
+        color: 'red',
+        avatar: profile.avatar || userAvatar,
+        isBot: false,
+        inVoice: false,
+        isMuted: false
+      }],
       tokens: {},
       currentPlayerIndex: 0,
       diceValue: null,
@@ -461,20 +620,26 @@ io.on('connection', (socket) => {
       gameOver: false,
       winners: [],
       turnTimer: null,
-      turnTimerPhase: null
+      turnTimerPhase: null,
+      matchStats: {},
+      voiceUsers: new Map()
     };
+
     rooms.set(roomCode, room);
     socket.join(roomCode);
     socket.roomCode = roomCode;
+    socket.persistentId = pid;
 
     socket.emit('roomCreated', {
       roomCode,
       playerId: socket.id,
-      players: room.players
+      players: room.players,
+      profile
     });
   });
 
-  socket.on('joinRoom', ({ roomCode, playerName }) => {
+  // Join Room
+  socket.on('joinRoom', ({ roomCode, playerName, persistentId, avatar }) => {
     const code = (roomCode || '').toUpperCase().trim();
     const room = rooms.get(code);
 
@@ -496,19 +661,37 @@ io.on('connection', (socket) => {
     }
 
     const name = (playerName || `Player ${room.players.length + 1}`).trim().slice(0, 15);
+    const pid = persistentId || `usr_${Date.now()}`;
     const color = COLOR_ORDER[room.players.length];
-    room.players.push({ id: socket.id, name, color, isBot: false });
+    const profile = db.getProfile(pid, name);
+    if (avatar) db.updateProfile(pid, { avatar });
+
+    const newPlayer = {
+      id: socket.id,
+      persistentId: pid,
+      name,
+      color,
+      avatar: profile.avatar || avatar || '👑',
+      isBot: false,
+      inVoice: false,
+      isMuted: false
+    };
+
+    room.players.push(newPlayer);
     socket.join(code);
     socket.roomCode = code;
+    socket.persistentId = pid;
 
     socket.emit('roomJoined', {
       roomCode: code,
       playerId: socket.id,
-      players: room.players
+      players: room.players,
+      profile
     });
     io.in(code).emit('playerJoined', { players: room.players });
   });
 
+  // Add Bot
   socket.on('addBot', () => {
     const room = rooms.get(socket.roomCode);
     if (!room || room.hostId !== socket.id || room.gameStarted || room.players.length >= 4) return;
@@ -516,16 +699,24 @@ io.on('connection', (socket) => {
     const botNumber = room.players.filter(p => p.isBot).length + 1;
     const color = COLOR_ORDER[room.players.length];
     const botId = `bot_${Date.now()}_${botNumber}`;
+    const botAvatars = ['🤖', '🎲', '🎰', '🃏'];
+    const botNames = ['Casino Bot Alpha', 'VIP Dealer Bot', 'Lucky Bot 777', 'High Roller AI'];
+
     room.players.push({
       id: botId,
-      name: `Bot ${botNumber} 🤖`,
+      persistentId: null,
+      name: botNames[botNumber - 1] || `Bot ${botNumber}`,
+      avatar: botAvatars[botNumber - 1] || '🤖',
       color,
-      isBot: true
+      isBot: true,
+      inVoice: false,
+      isMuted: false
     });
 
     io.in(room.code).emit('playerJoined', { players: room.players });
   });
 
+  // Remove Bot
   socket.on('removeBot', () => {
     const room = rooms.get(socket.roomCode);
     if (!room || room.hostId !== socket.id || room.gameStarted) return;
@@ -538,6 +729,7 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Start Game
   socket.on('startGame', () => {
     const room = rooms.get(socket.roomCode);
     if (!room || room.hostId !== socket.id) {
@@ -556,6 +748,11 @@ io.on('connection', (socket) => {
     room.currentPlayerIndex = 0;
     room.diceRolled = false;
     room.winners = [];
+    room.matchStats = {};
+
+    activeColors.forEach(c => {
+      room.matchStats[c] = { captures: 0, finished: 0, sixes: 0, coinsEarned: 0 };
+    });
 
     io.in(socket.roomCode).emit('gameStarted', {
       players: room.players,
@@ -566,6 +763,7 @@ io.on('connection', (socket) => {
     startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
   });
 
+  // Roll Dice
   socket.on('rollDice', () => {
     const room = rooms.get(socket.roomCode);
     if (!room || !room.gameStarted || room.gameOver) return;
@@ -576,13 +774,14 @@ io.on('connection', (socket) => {
       return;
     }
     if (room.diceRolled) {
-      socket.emit('error', { message: 'You already rolled. Choose a token to move.' });
+      socket.emit('error', { message: 'You already rolled. Choose a pawn to move.' });
       return;
     }
 
     handleRollDice(room, currentPlayer);
   });
 
+  // Move Token
   socket.on('moveToken', ({ tokenIndex }) => {
     const room = rooms.get(socket.roomCode);
     if (!room || !room.gameStarted || room.gameOver) return;
@@ -594,6 +793,7 @@ io.on('connection', (socket) => {
     handleMoveToken(room, currentPlayer, tokenIndex);
   });
 
+  // Chat Message
   socket.on('chatMessage', ({ message }) => {
     const room = rooms.get(socket.roomCode);
     if (!room) return;
@@ -603,15 +803,117 @@ io.on('connection', (socket) => {
     io.in(socket.roomCode).emit('chatMessage', {
       playerName: player.name,
       playerColor: player.color,
+      avatar: player.avatar || '👑',
       message: (message || '').slice(0, 200)
     });
   });
 
+  // ─── WebRTC Voice Chat Signaling ──────────────────────────
+
+  socket.on('voiceJoin', () => {
+    const room = rooms.get(socket.roomCode);
+    if (!room) return;
+
+    const player = room.players.find(p => p.id === socket.id);
+    if (!player) return;
+
+    player.inVoice = true;
+
+    // List of other peers currently in voice in this room
+    const currentVoicePeers = Array.from(room.voiceUsers.entries()).map(([peerSocketId, data]) => ({
+      socketId: peerSocketId,
+      name: data.name,
+      color: data.color,
+      avatar: data.avatar,
+      isMuted: data.isMuted
+    }));
+
+    room.voiceUsers.set(socket.id, {
+      name: player.name,
+      color: player.color,
+      avatar: player.avatar,
+      isMuted: false
+    });
+
+    // Send the joining player the existing voice users list
+    socket.emit('voicePeersList', { peers: currentVoicePeers });
+
+    // Notify all other voice peers that a new player connected to voice
+    socket.to(room.code).emit('voiceUserJoined', {
+      socketId: socket.id,
+      name: player.name,
+      color: player.color,
+      avatar: player.avatar,
+      isMuted: false
+    });
+
+    io.in(room.code).emit('voiceRosterUpdate', {
+      voiceUsers: Array.from(room.voiceUsers.entries()).map(([sid, d]) => ({ socketId: sid, ...d }))
+    });
+  });
+
+  socket.on('voiceLeave', () => {
+    const room = rooms.get(socket.roomCode);
+    if (!room) return;
+
+    const player = room.players.find(p => p.id === socket.id);
+    if (player) player.inVoice = false;
+
+    if (room.voiceUsers.has(socket.id)) {
+      room.voiceUsers.delete(socket.id);
+      socket.to(room.code).emit('voiceUserLeft', { socketId: socket.id });
+      io.in(room.code).emit('voiceRosterUpdate', {
+        voiceUsers: Array.from(room.voiceUsers.entries()).map(([sid, d]) => ({ socketId: sid, ...d }))
+      });
+    }
+  });
+
+  socket.on('voiceSignal', ({ targetId, signal }) => {
+    if (!targetId || !signal) return;
+    io.to(targetId).emit('voiceSignal', {
+      senderId: socket.id,
+      signal
+    });
+  });
+
+  socket.on('voiceMute', ({ isMuted }) => {
+    const room = rooms.get(socket.roomCode);
+    if (!room) return;
+
+    const player = room.players.find(p => p.id === socket.id);
+    if (player) player.isMuted = !!isMuted;
+
+    if (room.voiceUsers.has(socket.id)) {
+      room.voiceUsers.get(socket.id).isMuted = !!isMuted;
+      socket.to(room.code).emit('voiceMuteState', {
+        socketId: socket.id,
+        isMuted: !!isMuted
+      });
+    }
+  });
+
+  socket.on('voiceSpeaking', ({ isSpeaking }) => {
+    const room = rooms.get(socket.roomCode);
+    if (!room) return;
+
+    socket.to(room.code).emit('voiceSpeakingState', {
+      socketId: socket.id,
+      isSpeaking: !!isSpeaking
+    });
+  });
+
+  // Disconnect
   socket.on('disconnect', () => {
     const roomCode = socket.roomCode;
     if (!roomCode) return;
     const room = rooms.get(roomCode);
     if (!room) return;
+
+    // Clean up voice if user was active
+    if (room.voiceUsers && room.voiceUsers.has(socket.id)) {
+      room.voiceUsers.delete(socket.id);
+      socket.to(roomCode).emit('voiceUserLeft', { socketId: socket.id });
+    }
 
     const playerIndex = room.players.findIndex(p => p.id === socket.id);
     if (playerIndex === -1) return;
@@ -664,5 +966,5 @@ app.get('/health', (req, res) => res.json({ status: 'ok', time: new Date() }));
 // ─── Start Server ───────────────────────────────────────────
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
-  console.log(`🎲 Ludo server running at http://localhost:${PORT}`);
+  console.log(`🎲 Casino Ludo server running at http://localhost:${PORT}`);
 });

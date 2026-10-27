@@ -1,0 +1,79 @@
+{
+  "test_user": {
+    "id": "test_user",
+    "username": "Ace",
+    "avatar": "👑",
+    "vipTier": "🥈 Silver Roller",
+    "coins": 2000,
+    "stats": {
+      "gamesPlayed": 1,
+      "wins": 1,
+      "secondPlace": 0,
+      "thirdPlace": 0,
+      "captures": 3,
+      "tokensFinished": 4,
+      "sixesRolled": 0,
+      "totalCoinsWon": 1000,
+      "winStreak": 1,
+      "bestWinStreak": 1
+    },
+    "history": [
+      {
+        "id": "match_1793101734518_0mmaa",
+        "date": "2026-10-27T11:48:54.518Z",
+        "roomCode": "TEST1",
+        "rank": 1,
+        "playersCount": 4,
+        "coinsEarned": 500,
+        "captures": 3,
+        "finished": 4
+      }
+    ],
+    "lastBonusClaim": 0,
+    "createdAt": "2026-10-27T11:48:54.509Z"
+  },
+  "test_player_1793102115670": {
+    "id": "test_player_1793102115670",
+    "username": "Monte Carlo Ace",
+    "avatar": "💎",
+    "vipTier": "🥉 Bronze Bettor",
+    "coins": 1260,
+    "stats": {
+      "gamesPlayed": 0,
+      "wins": 0,
+      "secondPlace": 0,
+      "thirdPlace": 0,
+      "captures": 0,
+      "tokensFinished": 0,
+      "sixesRolled": 0,
+      "totalCoinsWon": 260,
+      "winStreak": 0,
+      "bestWinStreak": 0
+    },
+    "history": [],
+    "lastBonusClaim": 1793102115946,
+    "createdAt": "2026-10-27T11:55:15.699Z"
+  },
+  "test_player_2_1793102116002": {
+    "id": "test_player_2_1793102116002",
+    "username": "Player 2 (Viper",
+    "avatar": "🦁",
+    "vipTier": "🥉 Bronze Bettor",
+    "coins": 1000,
+    "stats": {
+      "gamesPlayed": 0,
+      "wins": 0,
+      "secondPlace": 0,
+      "thirdPlace": 0,
+      "captures": 0,
+      "tokensFinished": 0,
+      "sixesRolled": 0,
+      "totalCoinsWon": 0,
+      "winStreak": 0,
+      "bestWinStreak": 0
+    },
+    "history": [],
+    "lastBonusClaim": 0,
+    "createdAt": "2026-10-27T11:55:16.110Z"
+  }
+}
