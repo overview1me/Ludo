@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Ludo – Multiplayer</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎲</text></svg>">
+</head>
+<body>
+
+<!-- ───── Landing Screen ───── -->
+<div id="landing" class="screen active">
+  <div class="landing-container">
+    <h1>🎲 Ludo</h1>
+    <p class="subtitle">Classic Board Game · Multiplayer Online</p>
+
+    <div class="input-group">
+      <label for="playerName">Your Name</label>
+      <input type="text" id="playerName" placeholder="Enter your name" maxlength="15" autocomplete="off">
+    </div>
+
+    <div class="btn-row">
+      <button id="btnCreate" class="btn btn-primary" onclick="createRoom()">Create Room</button>
+    </div>
+
+    <div class="divider"><span>or join an existing room</span></div>
+
+    <div class="input-group">
+      <label for="roomCodeInput">Room Code</label>
+      <input type="text" id="roomCodeInput" placeholder="e.g. ABC12" maxlength="5" autocomplete="off" style="text-transform:uppercase">
+    </div>
+    <div class="btn-row">
+      <button id="btnJoin" class="btn btn-secondary" onclick="joinRoom()">Join Room</button>
+    </div>
+
+    <p id="landingError" class="error-msg"></p>
+  </div>
+</div>
+
+<!-- ───── Lobby Screen ───── -->
+<div id="lobby" class="screen">
+  <div class="lobby-container">
+    <h2>Room: <span id="lobbyRoomCode" class="room-code"></span></h2>
+    <p class="lobby-hint">Share this code with friends to join!</p>
+
+    <div id="playerList" class="player-list"></div>
+
+    <button id="btnStart" class="btn btn-primary" onclick="startGame()" style="display:none">
+      Start Game
+    </button>
+    <p class="lobby-hint" id="waitingMsg">Waiting for host to start...</p>
+  </div>
+</div>
+
+<!-- ───── Game Screen ───── -->
+<div id="game" class="screen">
+  <div class="game-layout">
+    <!-- Left sidebar: info & chat -->
+    <div class="game-sidebar">
+      <div class="room-info">
+        Room: <span id="gameRoomCode" class="room-code"></span>
+      </div>
+
+      <div id="gamePlayerList" class="game-player-list"></div>
+
+      <div id="turnIndicator" class="turn-indicator"></div>
+
+      <!-- Dice area -->
+      <div class="dice-area">
+        <div id="diceDisplay" class="dice">?</div>
+        <button id="btnRoll" class="btn btn-dice" onclick="rollDice()">Roll Dice</button>
+      </div>
+
+      <div id="gameMessage" class="game-message"></div>
+
+      <!-- Chat -->
+      <div class="chat-box">
+        <div id="chatMessages" class="chat-messages"></div>
+        <div class="chat-input-row">
+          <input type="text" id="chatInput" placeholder="Type a message..." maxlength="200"
+                 onkeydown="if(event.key==='Enter')sendChat()">
+          <button class="btn btn-sm" onclick="sendChat()">Send</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Board -->
+    <div class="board-wrapper">
+      <canvas id="boardCanvas"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- ───── Game Over Overlay ───── -->
+<div id="gameOverOverlay" class="overlay" style="display:none">
+  <div class="overlay-content">
+    <h2>🏆 Game Over!</h2>
+    <div id="gameOverResults"></div>
+    <button class="btn btn-primary" onclick="location.reload()">Play Again</button>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
