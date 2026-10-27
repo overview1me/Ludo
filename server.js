@@ -22,6 +22,7 @@ const PLAYER_CONFIG = {
 };
 
 const SAFE_POSITIONS = [0, 8, 13, 21, 26, 34, 39, 47];
+const TURN_TIMEOUT_SECONDS = 7;
 
 // ─── Room Management ────────────────────────────────────────
 const rooms = new Map();
@@ -64,7 +65,6 @@ function getValidMoves(game, playerColor, diceValue) {
     const token = tokens[i];
 
     if (token.state === 'home') {
-      // Must roll 6 to bring token out to start square
       if (diceValue === 6) {
         moves.push({ tokenIndex: i, type: 'enter', targetTrackPos: cfg.startPos });
       }
@@ -72,38 +72,29 @@ function getValidMoves(game, playerColor, diceValue) {
       const stepsToEntry = getStepsToHomeEntry(token.trackPos, cfg.homeEntryPos);
 
       if (stepsToEntry === 0) {
-        // Token is AT the home entry position on track
         if (diceValue === 6) {
-          // Exactly 6 from entry reaches center (finish)
           moves.push({ tokenIndex: i, type: 'finish' });
         } else if (diceValue <= 5) {
-          // Enters home column (cells 0 to 4)
           moves.push({ tokenIndex: i, type: 'enterHome', homePos: diceValue - 1 });
         }
       } else if (diceValue <= stepsToEntry) {
-        // Moves along the main track
         const newTrackPos = (token.trackPos + diceValue) % 52;
         moves.push({ tokenIndex: i, type: 'move', targetTrackPos: newTrackPos });
       } else {
-        // Steps beyond the entry position into the home column
-        const rem = diceValue - stepsToEntry; // 1 to 5 steps into home
+        const rem = diceValue - stepsToEntry;
         if (rem === 6) {
           moves.push({ tokenIndex: i, type: 'finish' });
         } else if (rem <= 5) {
           moves.push({ tokenIndex: i, type: 'enterHome', homePos: rem - 1 });
         }
-        // If rem > 6, overshoot (cannot move)
       }
     } else if (token.state === 'homeColumn') {
       const newHomePos = token.homePos + diceValue;
       if (newHomePos < 5) {
-        // Advances along home column (indices 0..4)
         moves.push({ tokenIndex: i, type: 'homeMove', homePos: newHomePos });
       } else if (newHomePos === 5) {
-        // Exact roll to finish into the center triangle!
         moves.push({ tokenIndex: i, type: 'finish' });
       }
-      // If newHomePos > 5, overshoot (cannot move)
     }
   }
 
@@ -111,7 +102,6 @@ function getValidMoves(game, playerColor, diceValue) {
 }
 
 function checkCapture(game, playerColor, trackPos) {
-  // Safe positions cannot have captures
   if (SAFE_POSITIONS.includes(trackPos)) return null;
 
   for (const color of COLOR_ORDER) {
@@ -120,7 +110,6 @@ function checkCapture(game, playerColor, trackPos) {
     if (!tokens) continue;
     for (let i = 0; i < 4; i++) {
       if (tokens[i].state === 'active' && tokens[i].trackPos === trackPos) {
-        // Capture! Send opponent token back to their home base
         tokens[i].state = 'home';
         tokens[i].trackPos = -1;
         tokens[i].homePos = -1;
@@ -180,6 +169,7 @@ function executeMove(game, playerColor, move) {
 }
 
 function advanceTurn(game) {
+  clearRoomTimer(game);
   const numPlayers = game.players.length;
   let next = (game.currentPlayerIndex + 1) % numPlayers;
   let attempts = 0;
@@ -193,7 +183,75 @@ function advanceTurn(game) {
   game.consecutiveSixes = 0;
 }
 
-// ─── Bot AI ─────────────────────────────────────────────────
+// ─── 7-Second Turn Timer Management ─────────────────────────
+
+function clearRoomTimer(room) {
+  if (room.turnTimer) {
+    clearTimeout(room.turnTimer);
+    room.turnTimer = null;
+  }
+  room.turnTimerPhase = null;
+}
+
+function startTurnTimer(room, phase, duration = TURN_TIMEOUT_SECONDS) {
+  clearRoomTimer(room);
+  if (!room.gameStarted || room.gameOver) return;
+
+  const currentPlayer = room.players[room.currentPlayerIndex];
+  if (!currentPlayer) return;
+
+  // Bots handle their own natural pacing
+  if (currentPlayer.isBot) {
+    scheduleBotTurnIfNeeded(room);
+    return;
+  }
+
+  room.turnTimerPhase = phase;
+
+  // Broadcast timer start to all players in the room
+  io.in(room.code).emit('turnTimerStart', {
+    duration,
+    phase,
+    playerColor: currentPlayer.color,
+    playerId: currentPlayer.id,
+    playerName: currentPlayer.name
+  });
+
+  room.turnTimer = setTimeout(() => {
+    room.turnTimer = null;
+    if (!room.gameStarted || room.gameOver) return;
+    const activePlayer = room.players[room.currentPlayerIndex];
+    if (!activePlayer || activePlayer.id !== currentPlayer.id) return;
+
+    if (phase === 'roll') {
+      if (!room.diceRolled) {
+        io.in(room.code).emit('autoActionTriggered', {
+          action: 'roll',
+          playerColor: activePlayer.color,
+          playerName: activePlayer.name,
+          message: `⏱️ Time's up! Auto-rolling for ${activePlayer.name}...`
+        });
+        handleRollDice(room, activePlayer);
+      }
+    } else if (phase === 'move') {
+      if (room.diceRolled) {
+        const validMoves = getValidMoves(room, activePlayer.color, room.diceValue);
+        if (validMoves.length > 0) {
+          const bestMove = selectBestBotMove(validMoves, room.tokens[activePlayer.color], PLAYER_CONFIG[activePlayer.color]);
+          io.in(room.code).emit('autoActionTriggered', {
+            action: 'move',
+            playerColor: activePlayer.color,
+            playerName: activePlayer.name,
+            message: `⏱️ Time's up! Auto-moving token for ${activePlayer.name}...`
+          });
+          handleMoveToken(room, activePlayer, bestMove.tokenIndex);
+        }
+      }
+    }
+  }, duration * 1000);
+}
+
+// ─── Bot AI & Auto Move Logic ───────────────────────────────
 
 function scheduleBotTurnIfNeeded(room) {
   if (!room.gameStarted || room.gameOver) return;
@@ -201,12 +259,10 @@ function scheduleBotTurnIfNeeded(room) {
   if (!currentPlayer || !currentPlayer.isBot) return;
 
   setTimeout(() => {
-    // Check if room and turn still valid
     if (!room.gameStarted || room.gameOver) return;
     if (room.players[room.currentPlayerIndex]?.id !== currentPlayer.id) return;
     if (room.diceRolled) return;
 
-    // Roll dice for bot
     handleRollDice(room, currentPlayer);
   }, 900);
 }
@@ -214,13 +270,6 @@ function scheduleBotTurnIfNeeded(room) {
 function selectBestBotMove(moves, tokens, cfg) {
   if (moves.length === 1) return moves[0];
 
-  // Scoring heuristic:
-  // 1. Finish token = +100
-  // 2. Capture opponent = +80
-  // 3. Leave home base on 6 = +50
-  // 4. Enter home column = +40
-  // 5. Land on safe spot = +30
-  // 6. Advance token closest to home = +distance
   let bestScore = -Infinity;
   let bestMove = moves[0];
 
@@ -236,7 +285,6 @@ function selectBestBotMove(moves, tokens, cfg) {
       score += 35 + move.homePos;
     } else if (move.type === 'move') {
       if (SAFE_POSITIONS.includes(move.targetTrackPos)) score += 30;
-      // Distance moved closer to home
       const dist = (move.targetTrackPos - cfg.startPos + 52) % 52;
       score += dist * 0.5;
     }
@@ -251,6 +299,8 @@ function selectBestBotMove(moves, tokens, cfg) {
 }
 
 function handleRollDice(room, currentPlayer) {
+  clearRoomTimer(room);
+
   const diceValue = Math.floor(Math.random() * 6) + 1;
   room.diceValue = diceValue;
   room.diceRolled = true;
@@ -272,7 +322,7 @@ function handleRollDice(room, currentPlayer) {
         currentPlayerIndex: room.currentPlayerIndex,
         currentPlayer: room.players[room.currentPlayerIndex]
       });
-      scheduleBotTurnIfNeeded(room);
+      startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
       return;
     }
   } else {
@@ -293,7 +343,6 @@ function handleRollDice(room, currentPlayer) {
       if (diceValue !== 6) {
         advanceTurn(room);
       } else {
-        // 6 with no moves still keeps the turn
         room.diceRolled = false;
         room.diceValue = null;
       }
@@ -301,26 +350,28 @@ function handleRollDice(room, currentPlayer) {
         currentPlayerIndex: room.currentPlayerIndex,
         currentPlayer: room.players[room.currentPlayerIndex]
       });
-      scheduleBotTurnIfNeeded(room);
+      startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
     }, 1000);
   } else if (currentPlayer.isBot) {
-    // Bot decides move
     setTimeout(() => {
       const bestMove = selectBestBotMove(validMoves, room.tokens[currentPlayer.color], PLAYER_CONFIG[currentPlayer.color]);
       handleMoveToken(room, currentPlayer, bestMove.tokenIndex);
     }, 800);
   } else if (validMoves.length === 1) {
-    // Only 1 valid move -> auto-move
+    // Only 1 option -> auto move quickly
     const sock = io.sockets.sockets.get(currentPlayer.id);
     if (sock) sock.emit('validMoves', { moves: validMoves, autoMove: true });
   } else {
-    // Multiple options -> prompt player
+    // Multiple options -> give human player 7-second timer to pick token
     const sock = io.sockets.sockets.get(currentPlayer.id);
     if (sock) sock.emit('validMoves', { moves: validMoves, autoMove: false });
+    startTurnTimer(room, 'move', TURN_TIMEOUT_SECONDS);
   }
 }
 
 function handleMoveToken(room, currentPlayer, tokenIndex) {
+  clearRoomTimer(room);
+
   const validMoves = getValidMoves(room, currentPlayer.color, room.diceValue);
   const move = validMoves.find(m => m.tokenIndex === tokenIndex);
   if (!move) return;
@@ -357,15 +408,12 @@ function handleMoveToken(room, currentPlayer, tokenIndex) {
         room.winners.push(activePlayers[0].color);
       }
       room.gameOver = true;
+      clearRoomTimer(room);
       io.in(room.code).emit('gameOver', { winners: room.winners, players: room.players });
       return;
     }
   }
 
-  // Bonus roll conditions in standard Ludo:
-  // 1. Rolled a 6
-  // 2. Captured an opponent token
-  // 3. Reached home with a token
   const gotExtraTurn = (room.diceValue === 6 || result.captured !== null || result.tokenFinished) && !result.allFinished;
 
   if (gotExtraTurn) {
@@ -391,7 +439,7 @@ function handleMoveToken(room, currentPlayer, tokenIndex) {
     });
   }
 
-  scheduleBotTurnIfNeeded(room);
+  startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
 }
 
 // ─── Socket.IO Handler ─────────────────────────────────────
@@ -411,7 +459,9 @@ io.on('connection', (socket) => {
       consecutiveSixes: 0,
       gameStarted: false,
       gameOver: false,
-      winners: []
+      winners: [],
+      turnTimer: null,
+      turnTimerPhase: null
     };
     rooms.set(roomCode, room);
     socket.join(roomCode);
@@ -483,7 +533,6 @@ io.on('connection', (socket) => {
     const lastBotIdx = room.players.map(p => p.isBot).lastIndexOf(true);
     if (lastBotIdx !== -1) {
       room.players.splice(lastBotIdx, 1);
-      // Re-assign colors
       room.players.forEach((p, idx) => { p.color = COLOR_ORDER[idx]; });
       io.in(room.code).emit('playerJoined', { players: room.players });
     }
@@ -514,7 +563,7 @@ io.on('connection', (socket) => {
       currentPlayerIndex: room.currentPlayerIndex
     });
 
-    scheduleBotTurnIfNeeded(room);
+    startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
   });
 
   socket.on('rollDice', () => {
@@ -571,13 +620,13 @@ io.on('connection', (socket) => {
     if (!room.gameStarted) {
       room.players.splice(playerIndex, 1);
       if (room.players.length === 0 || room.players.every(p => p.isBot)) {
+        clearRoomTimer(room);
         rooms.delete(roomCode);
       } else {
         if (room.hostId === socket.id) {
           const firstHuman = room.players.find(p => !p.isBot);
           room.hostId = firstHuman ? firstHuman.id : room.players[0].id;
         }
-        // Re-assign colors
         room.players.forEach((p, idx) => { p.color = COLOR_ORDER[idx]; });
         io.in(roomCode).emit('playerLeft', {
           players: room.players,
@@ -598,17 +647,18 @@ io.on('connection', (socket) => {
           currentPlayerIndex: room.currentPlayerIndex,
           currentPlayer: room.players[room.currentPlayerIndex]
         });
-        scheduleBotTurnIfNeeded(room);
+        startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
       }
 
       if (room.players.every(p => p.disconnected || p.isBot)) {
+        clearRoomTimer(room);
         rooms.delete(roomCode);
       }
     }
   });
 });
 
-// ─── Health check for cloud deployment ─────────────────────
+// ─── Health check ───────────────────────────────────────────
 app.get('/health', (req, res) => res.json({ status: 'ok', time: new Date() }));
 
 // ─── Start Server ───────────────────────────────────────────

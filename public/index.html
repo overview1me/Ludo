@@ -80,7 +80,7 @@
     <p id="landingError" class="error-msg"></p>
 
     <div class="feature-tags">
-      <span class="tag">⚡ Real-Time Sync</span>
+      <span class="tag">⚡ 7s Auto-Roll</span>
       <span class="tag">🤖 Smart AI Bots</span>
       <span class="tag">📱 Cross-Platform</span>
     </div>
@@ -132,13 +132,24 @@
 <div id="game" class="screen">
   <div class="game-layout">
     
-    <!-- Header Bar with Live Match Status -->
+    <!-- Top Header Bar with Room Tag & Turn Banner -->
     <div class="game-header-bar">
       <div class="room-tag">
         <span class="room-dot"></span> Room: <strong id="gameRoomCode">-----</strong>
       </div>
       <div id="turnBanner" class="turn-banner">
         <span id="turnText">Waiting for game start...</span>
+      </div>
+    </div>
+
+    <!-- 7-Second Synchronized Time Bar -->
+    <div class="turn-timer-container" id="turnTimerContainer">
+      <div class="timer-info-row">
+        <span class="timer-label" id="timerLabel">⏱️ TURN TIME</span>
+        <span class="timer-seconds" id="timerSeconds">7s</span>
+      </div>
+      <div class="time-bar-track">
+        <div class="time-bar-fill" id="timeBarFill"></div>
       </div>
     </div>
 
@@ -157,7 +168,10 @@
         
         <!-- Interactive 3D Dice Arena -->
         <div class="game-card dice-card">
-          <div class="dice-arena-title">DICE ROLLER</div>
+          <div class="dice-card-top">
+            <div class="dice-arena-title">DICE ROLLER</div>
+            <div class="dice-timer-badge" id="diceTimerBadge">7s</div>
+          </div>
           
           <div class="dice-wrapper">
             <div id="diceDisplay" class="dice-3d" onclick="rollDice()" title="Click to Roll!">

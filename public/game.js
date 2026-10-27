@@ -56,6 +56,15 @@ function playSound(type) {
       gain.gain.exponentialRampToValueAtTime(0.01, t + 0.3);
       osc.start(t);
       osc.stop(t + 0.3);
+    } else if (type === 'tick') {
+      // Subtle countdown tick
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, t);
+      osc.frequency.exponentialRampToValueAtTime(440, t + 0.04);
+      gain.gain.setValueAtTime(0.18, t);
+      gain.gain.exponentialRampToValueAtTime(0.01, t + 0.05);
+      osc.start(t);
+      osc.stop(t + 0.05);
     } else if (type === 'win') {
       // Victory fanfare
       const notes = [261.63, 329.63, 392.00, 523.25, 659.25];
@@ -149,6 +158,100 @@ const ctx = canvas.getContext('2d');
 let cellSize = 42;
 let boardPx = 630;
 let globalTime = 0;
+
+// ─── 7-Second Turn Timer Controller ──────────────────────────
+let clientTimerInterval = null;
+let currentTimerDuration = 7;
+let lastTickSecond = -1;
+
+function stopClientTurnTimer() {
+  if (clientTimerInterval) {
+    clearInterval(clientTimerInterval);
+    clientTimerInterval = null;
+  }
+  const fill = document.getElementById('timeBarFill');
+  const sec = document.getElementById('timerSeconds');
+  const badge = document.getElementById('diceTimerBadge');
+  const container = document.getElementById('turnTimerContainer');
+  if (fill) fill.style.width = '0%';
+  if (sec) {
+    sec.textContent = '-';
+    sec.classList.remove('danger');
+  }
+  if (badge) {
+    badge.textContent = '-';
+    badge.classList.remove('danger');
+  }
+  if (container) {
+    container.classList.remove('active-timer', 'danger-timer');
+  }
+}
+
+function startClientTurnTimer({ duration, phase, playerColor, playerId, playerName }) {
+  stopClientTurnTimer();
+  currentTimerDuration = duration || 7;
+  lastTickSecond = -1;
+
+  const fill = document.getElementById('timeBarFill');
+  const sec = document.getElementById('timerSeconds');
+  const badge = document.getElementById('diceTimerBadge');
+  const label = document.getElementById('timerLabel');
+  const container = document.getElementById('turnTimerContainer');
+
+  const isMe = playerId === myId;
+  const phaseText = phase === 'roll' ? 'ROLL DICE' : 'CHOOSE PAWN';
+  if (label) {
+    label.innerHTML = `⏱️ ${phaseText} (${escapeHtml(playerName)})`;
+    label.style.color = COLORS[playerColor]?.hex || '#fff';
+  }
+
+  if (container) {
+    container.classList.add('active-timer');
+    container.classList.remove('danger-timer');
+  }
+
+  const startTime = Date.now();
+  const totalMs = currentTimerDuration * 1000;
+
+  function update() {
+    const elapsed = Date.now() - startTime;
+    const remainingMs = Math.max(0, totalMs - elapsed);
+    const remainingSec = Math.ceil(remainingMs / 1000);
+    const pct = Math.max(0, (remainingMs / totalMs) * 100);
+
+    if (fill) {
+      fill.style.width = `${pct}%`;
+      fill.classList.remove('warning', 'danger');
+      if (remainingSec <= 2) fill.classList.add('danger');
+      else if (remainingSec <= 4) fill.classList.add('warning');
+    }
+
+    if (sec) {
+      sec.textContent = `${remainingSec}s`;
+      sec.classList.toggle('danger', remainingSec <= 2);
+    }
+    if (badge) {
+      badge.textContent = `${remainingSec}s`;
+      badge.classList.toggle('danger', remainingSec <= 2);
+    }
+    if (container) {
+      container.classList.toggle('danger-timer', remainingSec <= 2);
+    }
+
+    // Play alert tick on remaining 3, 2, 1 seconds if it's the player's turn
+    if (isMe && remainingSec <= 3 && remainingSec > 0 && remainingSec !== lastTickSecond) {
+      lastTickSecond = remainingSec;
+      playSound('tick');
+    }
+
+    if (remainingMs <= 0) {
+      stopClientTurnTimer();
+    }
+  }
+
+  update();
+  clientTimerInterval = setInterval(update, 50);
+}
 
 // ─── Screen Switcher & Helpers ──────────────────────────────
 function showScreen(id) {
@@ -338,10 +441,21 @@ socket.on('gameStarted', (data) => {
 });
 
 socket.on('diceRolled', (data) => {
+  stopClientTurnTimer();
   diceValue = data.diceValue;
   animateDiceRoll(data.diceValue, () => {
     // Dice animation completed
   });
+});
+
+socket.on('turnTimerStart', (data) => {
+  startClientTurnTimer(data);
+});
+
+socket.on('autoActionTriggered', (data) => {
+  stopClientTurnTimer();
+  addChat('System', '#ff3344', data.message);
+  setMessage(data.message);
 });
 
 socket.on('validMoves', (data) => {
@@ -357,6 +471,7 @@ socket.on('validMoves', (data) => {
 });
 
 socket.on('tokenMoved', (data) => {
+  stopClientTurnTimer();
   tokens = data.tokens;
   validMoves = [];
   playSound('step');
@@ -377,6 +492,7 @@ socket.on('tokenCaptured', (data) => {
 });
 
 socket.on('turnChanged', (data) => {
+  stopClientTurnTimer();
   currentPlayerIndex = data.currentPlayerIndex;
   diceValue = null;
   validMoves = [];
