@@ -75,5 +75,159 @@
     "history": [],
     "lastBonusClaim": 0,
     "createdAt": "2026-10-27T11:55:16.110Z"
+  },
+  "usr_1793103748956_faxcott": {
+    "id": "usr_1793103748956_faxcott",
+    "username": "High Roller",
+    "avatar": "👑",
+    "vipTier": "🥈 Silver Roller",
+    "coins": 1960,
+    "stats": {
+      "gamesPlayed": 1,
+      "wins": 1,
+      "secondPlace": 0,
+      "thirdPlace": 0,
+      "captures": 4,
+      "tokensFinished": 4,
+      "sixesRolled": 16,
+      "totalCoinsWon": 960,
+      "winStreak": 1,
+      "bestWinStreak": 1
+    },
+    "history": [
+      {
+        "id": "match_1793104777694_swued",
+        "date": "2026-10-27T12:39:37.694Z",
+        "roomCode": "NWAU2",
+        "rank": 1,
+        "playersCount": 2,
+        "coinsEarned": 500,
+        "captures": 4,
+        "finished": 4
+      }
+    ],
+    "lastBonusClaim": 0,
+    "createdAt": "2026-10-27T12:22:29.225Z"
+  },
+  "usr_1793103887974_z6anaw2": {
+    "id": "usr_1793103887974_z6anaw2",
+    "username": "High Roller",
+    "avatar": "👑",
+    "vipTier": "🥉 Bronze Bettor",
+    "coins": 1450,
+    "stats": {
+      "gamesPlayed": 1,
+      "wins": 0,
+      "secondPlace": 1,
+      "thirdPlace": 0,
+      "captures": 0,
+      "tokensFinished": 2,
+      "sixesRolled": 15,
+      "totalCoinsWon": 450,
+      "winStreak": 0,
+      "bestWinStreak": 0
+    },
+    "history": [
+      {
+        "id": "match_1793104777704_d6z2e",
+        "date": "2026-10-27T12:39:37.704Z",
+        "roomCode": "NWAU2",
+        "rank": 2,
+        "playersCount": 2,
+        "coinsEarned": 200,
+        "captures": 0,
+        "finished": 2
+      }
+    ],
+    "lastBonusClaim": 0,
+    "createdAt": "2026-10-27T12:24:49.540Z"
+  },
+  "usr_1793109582241_ihutl6b": {
+    "id": "usr_1793109582241_ihutl6b",
+    "username": "High Roller",
+    "avatar": "👑",
+    "vipTier": "🥉 Bronze Bettor",
+    "coins": 1110,
+    "stats": {
+      "gamesPlayed": 0,
+      "wins": 0,
+      "secondPlace": 0,
+      "thirdPlace": 0,
+      "captures": 0,
+      "tokensFinished": 0,
+      "sixesRolled": 0,
+      "totalCoinsWon": 110,
+      "winStreak": 0,
+      "bestWinStreak": 0
+    },
+    "history": [],
+    "lastBonusClaim": 0,
+    "createdAt": "2026-10-27T13:59:43.201Z"
+  },
+  "usr_1793109659748_12m5oj9": {
+    "id": "usr_1793109659748_12m5oj9",
+    "username": "High Roller",
+    "avatar": "👑",
+    "vipTier": "🥉 Bronze Bettor",
+    "coins": 1130,
+    "stats": {
+      "gamesPlayed": 0,
+      "wins": 0,
+      "secondPlace": 0,
+      "thirdPlace": 0,
+      "captures": 0,
+      "tokensFinished": 0,
+      "sixesRolled": 0,
+      "totalCoinsWon": 130,
+      "winStreak": 0,
+      "bestWinStreak": 0
+    },
+    "history": [],
+    "lastBonusClaim": 0,
+    "createdAt": "2026-10-27T14:01:04.109Z"
+  },
+  "test_host_1": {
+    "id": "test_host_1",
+    "username": "Host",
+    "avatar": "👑",
+    "vipTier": "🥉 Bronze Bettor",
+    "coins": 1010,
+    "stats": {
+      "gamesPlayed": 0,
+      "wins": 0,
+      "secondPlace": 0,
+      "thirdPlace": 0,
+      "captures": 0,
+      "tokensFinished": 0,
+      "sixesRolled": 0,
+      "totalCoinsWon": 10,
+      "winStreak": 0,
+      "bestWinStreak": 0
+    },
+    "history": [],
+    "lastBonusClaim": 0,
+    "createdAt": "2026-10-27T14:35:31.762Z"
+  },
+  "test_p2": {
+    "id": "test_p2",
+    "username": "Player2",
+    "avatar": "💎",
+    "vipTier": "🥉 Bronze Bettor",
+    "coins": 1000,
+    "stats": {
+      "gamesPlayed": 0,
+      "wins": 0,
+      "secondPlace": 0,
+      "thirdPlace": 0,
+      "captures": 0,
+      "tokensFinished": 0,
+      "sixesRolled": 0,
+      "totalCoinsWon": 0,
+      "winStreak": 0,
+      "bestWinStreak": 0
+    },
+    "history": [],
+    "lastBonusClaim": 0,
+    "createdAt": "2026-10-27T14:35:31.797Z"
   }
 }
