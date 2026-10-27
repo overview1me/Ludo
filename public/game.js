@@ -700,13 +700,33 @@ function updateTurnUI() {
   const me = getMyPlayer(); isMyTurn = me && cur.id === me.id;
   const turnText = document.getElementById('turnText');
   const btnRoll = document.getElementById('btnRoll');
+  const die = document.getElementById('diceDisplay');
   const clr = COLORS[cur.color] || COLORS.red;
+
+  if (die) {
+    die.style.background = `linear-gradient(135deg, ${clr.hex} 0%, ${clr.dark} 100%)`;
+    die.style.borderColor = isMyTurn ? '#ffc93c' : 'rgba(255, 255, 255, 0.4)';
+    die.style.boxShadow = isMyTurn
+      ? `0 10px 24px rgba(0, 0, 0, 0.6), 0 0 18px ${clr.hex}99`
+      : '0 8px 20px rgba(0, 0, 0, 0.5)';
+  }
+
   if (isMyTurn) {
-    if (turnText) { turnText.innerHTML = `YOUR TURN (${clr.name}) - ROLL!`; turnText.style.color = '#fff'; }
-    if (btnRoll) { btnRoll.disabled = diceRolled; btnRoll.style.opacity = diceRolled ? '0.5' : '1'; }
+    if (turnText) { turnText.innerHTML = `YOUR TURN - ROLL!`; turnText.style.color = '#fff'; }
+    if (btnRoll) {
+      btnRoll.disabled = diceRolled;
+      btnRoll.style.opacity = diceRolled ? '0.5' : '1';
+      btnRoll.style.background = `linear-gradient(135deg, ${clr.hex} 0%, ${clr.dark} 100%)`;
+      btnRoll.style.color = '#ffffff';
+    }
   } else {
-    if (turnText) { turnText.innerHTML = `${escapeHtml(cur.name)}'s Turn (${clr.name})`; turnText.style.color = clr.hex; }
-    if (btnRoll) { btnRoll.disabled = true; btnRoll.style.opacity = '0.4'; }
+    if (turnText) { turnText.innerHTML = `${escapeHtml(cur.name)}'s Turn`; turnText.style.color = clr.hex; }
+    if (btnRoll) {
+      btnRoll.disabled = true;
+      btnRoll.style.opacity = '0.4';
+      btnRoll.style.background = '';
+      btnRoll.style.color = '';
+    }
   }
 }
 

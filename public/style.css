@@ -1230,19 +1230,19 @@ body.casino-theme {
 }
 
 .casino-die {
-  width: 74px;
-  height: 74px;
-  background: linear-gradient(135deg, #ffffff 0%, #f1f5f9 60%, #cbd5e1 100%);
-  border-radius: 16px;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6), 0 2px 0 #fff inset, 0 -2px 0 #94a3b8 inset;
-  border: 2px solid #e2e8f0;
+  width: 76px;
+  height: 76px;
+  background: linear-gradient(135deg, #e52521 0%, #b91c1c 100%);
+  border-radius: 18px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6), 0 2px 0 rgba(255,255,255,0.4) inset, 0 -3px 0 rgba(0,0,0,0.3) inset;
+  border: 2px solid rgba(255, 255, 255, 0.4);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
   z-index: 2;
-  transition: transform 0.15s ease;
+  transition: transform 0.15s ease, background 0.3s ease, border-color 0.3s ease;
 }
 
 .casino-die:hover {
@@ -1270,12 +1270,12 @@ body.casino-theme {
 }
 
 .pip {
-  background: radial-gradient(circle, #b91c1c 0%, #7f1d1d 80%);
+  background: radial-gradient(circle, #ffffff 0%, #f1f5f9 85%);
   border-radius: 50%;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   margin: auto;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.5) inset;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.35) inset, 0 1px 2px rgba(255,255,255,0.9);
 }
 
 .dice-pedestal.casino-felt-pedestal {
