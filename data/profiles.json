@@ -235,20 +235,31 @@
     "username": "High Roller",
     "avatar": "🦁",
     "vipTier": "🥉 Bronze Bettor",
-    "coins": 1125,
+    "coins": 1345,
     "stats": {
-      "gamesPlayed": 0,
+      "gamesPlayed": 1,
       "wins": 0,
-      "secondPlace": 0,
+      "secondPlace": 1,
       "thirdPlace": 0,
       "captures": 0,
       "tokensFinished": 0,
-      "sixesRolled": 0,
-      "totalCoinsWon": 125,
+      "sixesRolled": 2,
+      "totalCoinsWon": 345,
       "winStreak": 0,
       "bestWinStreak": 0
     },
-    "history": [],
+    "history": [
+      {
+        "id": "match_1793125933503_20ko0",
+        "date": "2026-10-27T18:32:13.503Z",
+        "roomCode": "526",
+        "rank": 2,
+        "playersCount": 2,
+        "coinsEarned": 200,
+        "captures": 0,
+        "finished": 0
+      }
+    ],
     "lastBonusClaim": 0,
     "createdAt": "2026-10-27T16:28:28.192Z"
   },
