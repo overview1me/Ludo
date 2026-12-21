@@ -567,13 +567,14 @@ function handleRollDice(room, currentPlayer) {
 
 function handleMoveToken(room, currentPlayer, tokenIndex) {
   if (!room.gameStarted || room.gameOver || !room.diceRolled) return;
-  clearRoomTimer(room);
-  clearPendingTimer(room);
 
   const ctrlColor = getControlledColor(room, currentPlayer.color);
   const validMoves = getValidMoves(room, ctrlColor, room.diceValue);
   const move = validMoves.find(m => m.tokenIndex === tokenIndex);
   if (!move) return;
+
+  clearRoomTimer(room);
+  clearPendingTimer(room);
 
   const rolledValue = room.diceValue;
   const result = executeMove(room, ctrlColor, move);
@@ -826,6 +827,8 @@ function handleLeaveSocket(socket, isExplicitLeave = false) {
     });
 
     if (room.players[room.currentPlayerIndex]?.id === socket.id) {
+      clearRoomTimer(room);
+      clearPendingTimer(room);
       advanceTurn(room);
       const nextP = room.players[room.currentPlayerIndex];
       io.in(roomCode).emit('turnChanged', {
@@ -1140,12 +1143,61 @@ io.on('connection', (socket) => {
 
     const currentPlayer = room.players[room.currentPlayerIndex];
     if (!currentPlayer || currentPlayer.id !== socket.id) {
-      socket.emit('error', { message: 'Not your turn!' });
+      // Self-heal client turn state instead of leaving die stuck
+      socket.emit('turnChanged', {
+        currentPlayerIndex: room.currentPlayerIndex,
+        currentPlayer: sanitizePlayer(currentPlayer),
+        controlledColor: currentPlayer ? getControlledColor(room, currentPlayer.color) : 'red'
+      });
       return;
     }
-    if (room.diceRolled) return;
+    if (room.diceRolled) {
+      // Self-heal client by re-sending valid moves if player missed them
+      const ctrlColor = getControlledColor(room, currentPlayer.color);
+      const validMoves = getValidMoves(room, ctrlColor, room.diceValue);
+      if (validMoves.length > 0) {
+        const isAuto = areMovesEquivalent(room.tokens[ctrlColor] || [], validMoves);
+        socket.emit('validMoves', {
+          moves: isAuto ? [validMoves[0]] : validMoves,
+          autoMove: isAuto,
+          controlledColor: ctrlColor
+        });
+      }
+      return;
+    }
 
     handleRollDice(room, currentPlayer);
+  });
+
+  // Explicit state resync (used when client detects a stalled die or reconnects)
+  socket.on('syncState', () => {
+    const room = rooms.get(socket.roomCode);
+    if (!room || !room.gameStarted || room.gameOver) return;
+    const curP = room.players[room.currentPlayerIndex];
+    const ctrlColor = curP ? getControlledColor(room, curP.color) : 'red';
+    socket.emit('gameStarted', {
+      players: sanitizePlayers(room.players),
+      tokens: room.tokens,
+      currentPlayerIndex: room.currentPlayerIndex,
+      controlledColor: ctrlColor,
+      fastMode: room.fastMode,
+      teamMode: room.teamMode,
+      pinCount: getPinCount(room),
+      diceValue: room.diceValue,
+      diceRolled: room.diceRolled,
+      reconnected: true
+    });
+    if (curP && curP.id === socket.id && room.diceRolled && room.diceValue) {
+      const validMoves = getValidMoves(room, ctrlColor, room.diceValue);
+      if (validMoves.length > 0) {
+        const isAuto = areMovesEquivalent(room.tokens[ctrlColor] || [], validMoves);
+        socket.emit('validMoves', {
+          moves: isAuto ? [validMoves[0]] : validMoves,
+          autoMove: isAuto,
+          controlledColor: ctrlColor
+        });
+      }
+    }
   });
 
   socket.on('moveToken', ({ tokenIndex }) => {

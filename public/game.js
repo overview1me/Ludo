@@ -440,6 +440,8 @@ let pinCount = 4;
 let controlledColor = null;
 
 let activePawnHop = null;
+let hopSafetyTimeout = null;
+let rollAckTimeout = null;
 const capturedPinFlights = [];
 const landingRipples = [];
 const particles = [];
@@ -663,10 +665,28 @@ function requestRematch() {
 }
 
 function rollDice() {
+  if (!socket.connected) {
+    showToast('Reconnecting… please wait a moment.', 2000);
+    socket.connect();
+    return;
+  }
+  // Never let a stale finished hop keep the die frozen
+  if (activePawnHop && Date.now() - activePawnHop.createdAt > 1800) {
+    finishActiveHop();
+  }
   if (!isMyTurn || diceRolled || activePawnHop) return;
   initAudio();
   hapticEvent('dice');
   socket.emit('rollDice');
+
+  // Watchdog: if server doesn't ack within 2.5s (e.g. packet drop / stale turn), resync automatically
+  if (rollAckTimeout) clearTimeout(rollAckTimeout);
+  rollAckTimeout = setTimeout(() => {
+    rollAckTimeout = null;
+    if (isGameActive && isMyTurn && !diceRolled && !activePawnHop) {
+      socket.emit('syncState');
+    }
+  }, 2500);
 }
 
 function sendChat() {
@@ -986,6 +1006,7 @@ socket.on('autoActionTriggered', (data) => {
 });
 
 socket.on('diceRolled', (data) => {
+  if (rollAckTimeout) { clearTimeout(rollAckTimeout); rollAckTimeout = null; }
   diceValue = data.diceValue;
   diceRolled = true;
   animateDiceRoll(diceValue);
@@ -1048,6 +1069,9 @@ socket.on('extraTurn', (data) => {
 });
 
 socket.on('turnChanged', (data) => {
+  if (rollAckTimeout) { clearTimeout(rollAckTimeout); rollAckTimeout = null; }
+  // Ensure no stale hop animation stays locked when the next turn starts
+  if (activePawnHop) finishActiveHop();
   const wasMyTurn = isMyTurn;
   currentPlayerIndex = data.currentPlayerIndex;
   controlledColor = data.controlledColor || players[currentPlayerIndex]?.color || null;
@@ -1522,7 +1546,7 @@ function startBoxByBoxHop(data) {
       startY = waypoints[0].y;
     }
 
-    activePawnHop = {
+    const hopObj = {
       color: data.playerColor,
       tokenIndex: data.move.tokenIndex,
       waypoints,
@@ -1530,11 +1554,20 @@ function startBoxByBoxHop(data) {
       startX,
       startY,
       stepStartTime: Date.now(),
+      createdAt: Date.now(),
       stepDuration: 145,
       finalTokens: data.tokens,
       captured: data.captured,
       tokenFinished: data.tokenFinished
     };
+    activePawnHop = hopObj;
+
+    // Hard wall-clock safety net so a throttled/backgrounded tab can NEVER freeze the die
+    if (hopSafetyTimeout) clearTimeout(hopSafetyTimeout);
+    const maxMs = Math.max(450, waypoints.length * 160 + 450);
+    hopSafetyTimeout = setTimeout(() => {
+      if (activePawnHop === hopObj) finishActiveHop();
+    }, maxMs);
   } else {
     tokens = data.tokens;
     playSound('hop');
@@ -1596,6 +1629,7 @@ function updateAndDrawActiveHop(now) {
 }
 
 function finishActiveHop() {
+  if (hopSafetyTimeout) { clearTimeout(hopSafetyTimeout); hopSafetyTimeout = null; }
   if (!activePawnHop) return;
   const ah = activePawnHop;
   tokens = ah.finalTokens;

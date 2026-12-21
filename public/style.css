@@ -1118,6 +1118,7 @@ body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  touch-action: manipulation;
   transition: transform 0.16s ease, box-shadow 0.2s ease, background 0.25s ease, opacity 0.2s ease;
   padding: 14px;
 }
