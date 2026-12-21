@@ -30,6 +30,15 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || !req.url.startsWith(self.location.origin)) return;
 
+  const url = new URL(req.url);
+  // Don't cache room invite query URLs; always go to network and fall back to app shell
+  if (url.searchParams.has('room')) {
+    event.respondWith(
+      fetch(req).catch(() => caches.match('/'))
+    );
+    return;
+  }
+
   event.respondWith(
     fetch(req)
       .then((res) => {

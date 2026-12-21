@@ -598,13 +598,17 @@ function startClientTurnTimer(duration, phase, playerColor, playerId, playerName
 }
 
 // ─── Actions ────────────────────────────────────────────────
+let pendingAction = null;
+
 function createRoom() {
   initAudio();
+  const name = getChosenName();
   if (!socket.connected) {
-    showError('Waking up the server… please wait a second and try again.');
+    pendingAction = { type: 'create', name };
+    showToast('Connecting to server… creating your room in a moment!', 3200);
+    if (socket.disconnected) socket.connect();
     return;
   }
-  const name = getChosenName();
   socket.emit('createRoom', {
     playerName: name,
     persistentId: localPlayer.id,
@@ -614,14 +618,16 @@ function createRoom() {
 
 function joinRoom() {
   initAudio();
-  if (!socket.connected) {
-    showError('Waking up the server… please wait a second and try again.');
-    return;
-  }
-  const name = getChosenName();
   const code = document.getElementById('roomCodeInput').value.trim();
   if (!/^\d{3}$/.test(code)) {
     showError('Enter a valid 3-digit room code.');
+    return;
+  }
+  const name = getChosenName();
+  if (!socket.connected) {
+    pendingAction = { type: 'join', code, name };
+    showToast(`Connecting to server… joining room ${code} automatically!`, 3200);
+    if (socket.disconnected) socket.connect();
     return;
   }
   socket.emit('joinRoom', {
@@ -690,7 +696,7 @@ function toggleMobileChat() {
 }
 
 function getInviteUrl() {
-  return `${window.location.origin}${window.location.pathname}?room=${currentRoom}`;
+  return `${window.location.origin}/?room=${currentRoom}`;
 }
 
 function copyRoomCode() {
@@ -732,9 +738,22 @@ function fallbackCopy(text, successMsg) {
 function shareToWhatsApp() {
   if (!currentRoom) return;
   const link = getInviteUrl();
-  const text = `🎲 Join my Ludo match!\nRoom Code: ${currentRoom}\nTap to play: ${link}`;
+  const text = `🎲 Join my Ludo match!\nRoom Code: ${currentRoom}\n\n${link}`;
   const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
-  window.open(waUrl, '_blank', 'noopener,noreferrer');
+
+  const isMobile = /Android|iPhone|iPad|iPod|WhatsApp/i.test(navigator.userAgent);
+  if (isMobile) {
+    // Direct navigation works reliably inside mobile browsers, PWAs & WhatsApp WebView
+    window.location.href = waUrl;
+  } else {
+    const a = document.createElement('a');
+    a.href = waUrl;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
 }
 
 function confirmLeaveToHome() {
@@ -750,6 +769,9 @@ function leaveRoomToHome() {
   if (autoMoveTimeout) { clearTimeout(autoMoveTimeout); autoMoveTimeout = null; }
   if (currentRoom) socket.emit('leaveRoom');
   saveActiveRoom(null);
+  if (window.location.search) {
+    try { history.replaceState(null, '', window.location.pathname); } catch (e) {}
+  }
 
   currentRoom = null;
   hostId = null;
@@ -787,8 +809,30 @@ function leaveRoomToHome() {
 socket.on('connect', () => {
   myId = socket.id;
   setConnectionStatus('online', 'Live');
+
+  // Run any queued create/join action triggered while server was waking up
+  if (pendingAction) {
+    const act = pendingAction;
+    pendingAction = null;
+    if (act.type === 'create') {
+      socket.emit('createRoom', {
+        playerName: act.name,
+        persistentId: localPlayer.id,
+        avatar: localPlayer.avatar
+      });
+    } else if (act.type === 'join') {
+      socket.emit('joinRoom', {
+        roomCode: act.code,
+        playerName: act.name,
+        persistentId: localPlayer.id,
+        avatar: localPlayer.avatar
+      });
+    }
+    return;
+  }
+
   // Automatically restore seat if player accidentally refreshed/closed the tab or dropped connection
-  if (currentRoom && isGameActive) {
+  if (currentRoom) {
     socket.emit('joinRoom', {
       roomCode: currentRoom,
       playerName: localPlayer.name || getChosenName(),
@@ -841,7 +885,8 @@ socket.on('roomJoined', (data) => {
   updateLobbyHeader();
   renderLobbyPlayers();
   if (data.reconnected) {
-    showToast('Reconnected to the game!');
+    showToast('Reconnected to the room!');
+    if (!isGameActive) showScreen('lobby');
   } else {
     showScreen('lobby');
   }
@@ -2241,12 +2286,21 @@ window.addEventListener('DOMContentLoaded', () => {
     if (nameInput && !nameInput.value.trim()) nameInput.focus();
   }
 
-  // Auto-rejoin when returning from background tab/WhatsApp on mobile
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && socket.connected && !currentRoom) {
+  // Auto-rejoin and wake socket when returning from background tab/WhatsApp or regaining signal
+  function handleAppResume() {
+    if (!socket.connected) {
+      socket.connect();
+      return;
+    }
+    if (!currentRoom) {
       tryAutoRejoin();
     }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') handleAppResume();
   });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) handleAppResume(); });
+  window.addEventListener('online', handleAppResume);
 
   // Register PWA service worker for home-screen install support
   if ('serviceWorker' in navigator) {

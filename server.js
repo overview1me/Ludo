@@ -780,7 +780,7 @@ function startNewMatch(room) {
 
 // ─── Leave Room Helper ──────────────────────────────────────
 
-function handleLeaveSocket(socket) {
+function handleLeaveSocket(socket, isExplicitLeave = false) {
   const roomCode = socket.roomCode;
   if (!roomCode) return;
   const room = rooms.get(roomCode);
@@ -792,7 +792,8 @@ function handleLeaveSocket(socket) {
   if (playerIndex === -1) return;
   const player = room.players[playerIndex];
 
-  if (!room.gameStarted) {
+  // Explicit leave in lobby removes the player immediately
+  if (!room.gameStarted && isExplicitLeave) {
     room.players.splice(playerIndex, 1);
     if (room.players.length === 0 || room.players.every(p => p.isBot)) {
       clearRoomTimer(room);
@@ -810,34 +811,44 @@ function handleLeaveSocket(socket) {
         hostId: room.hostId
       });
     }
-  } else {
-    player.disconnected = true;
+    return;
+  }
+
+  // Accidental disconnect (including switching to WhatsApp in lobby!) or leaving mid-game:
+  // keep the player's seat AND the room alive so they can jump right back in.
+  player.disconnected = true;
+
+  if (room.gameStarted && !room.gameOver) {
     io.in(roomCode).emit('playerDisconnected', {
       playerName: player.name,
       playerColor: player.color,
       players: sanitizePlayers(room.players)
     });
 
-    if (room.players[room.currentPlayerIndex]?.id === socket.id && !room.gameOver) {
+    if (room.players[room.currentPlayerIndex]?.id === socket.id) {
       advanceTurn(room);
+      const nextP = room.players[room.currentPlayerIndex];
       io.in(roomCode).emit('turnChanged', {
         currentPlayerIndex: room.currentPlayerIndex,
-        currentPlayer: sanitizePlayer(room.players[room.currentPlayerIndex])
+        currentPlayer: sanitizePlayer(nextP),
+        controlledColor: getControlledColor(room, nextP.color)
       });
       startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
     }
+  } else if (!room.gameStarted) {
+    io.in(roomCode).emit('playerJoined', { players: sanitizePlayers(room.players) });
+  }
 
-    const allHumansGone = room.players.every(p => p.isBot || p.disconnected);
-    if (allHumansGone && !room.cleanupTimer) {
-      room.cleanupTimer = setTimeout(() => {
-        const stillAllGone = room.players.every(p => p.isBot || p.disconnected);
-        if (stillAllGone) {
-          clearRoomTimer(room);
-          clearPendingTimer(room);
-          rooms.delete(roomCode);
-        }
-      }, 10 * 60 * 1000);
-    }
+  const allHumansGone = room.players.every(p => p.isBot || p.disconnected);
+  if (allHumansGone && !room.cleanupTimer) {
+    room.cleanupTimer = setTimeout(() => {
+      const stillAllGone = room.players.every(p => p.isBot || p.disconnected);
+      if (stillAllGone) {
+        clearRoomTimer(room);
+        clearPendingTimer(room);
+        rooms.delete(roomCode);
+      }
+    }, 10 * 60 * 1000);
   }
 }
 
@@ -846,7 +857,7 @@ function handleLeaveSocket(socket) {
 io.on('connection', (socket) => {
 
   socket.on('createRoom', ({ playerName, persistentId, avatar }) => {
-    if (socket.roomCode) handleLeaveSocket(socket);
+    if (socket.roomCode) handleLeaveSocket(socket, true);
 
     const name = (playerName || 'Player 1').trim().slice(0, 15) || 'Player 1';
     const roomCode = generateRoomCode();
@@ -915,11 +926,12 @@ io.on('connection', (socket) => {
     const name = (playerName || `Player ${room.players.length + 1}`).trim().slice(0, 15) || `Player ${room.players.length + 1}`;
     const pid = persistentId || `usr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
-    // Reconnection check
+    // Reconnection check: match same persistentId (even if old socket hasn't timed out yet!)
+    // OR match a disconnected player with the same name
     const existingPlayer = room.players.find(p =>
-      !p.isBot && p.disconnected && (
+      !p.isBot && (
         (p.persistentId && p.persistentId === pid) ||
-        p.name.toLowerCase() === name.toLowerCase()
+        (p.disconnected && p.name.toLowerCase() === name.toLowerCase())
       )
     );
 
@@ -1163,8 +1175,8 @@ io.on('connection', (socket) => {
     });
   });
 
-  socket.on('leaveRoom', () => handleLeaveSocket(socket));
-  socket.on('disconnect', () => handleLeaveSocket(socket));
+  socket.on('leaveRoom', () => handleLeaveSocket(socket, true));
+  socket.on('disconnect', () => handleLeaveSocket(socket, false));
 });
 
 // ─── Health check ───────────────────────────────────────────
