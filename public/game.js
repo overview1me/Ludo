@@ -135,16 +135,27 @@ function playSound(type) {
       gain.gain.exponentialRampToValueAtTime(0.008, t + 0.09);
       osc.start(t); osc.stop(t + 0.095);
     } else if (type === 'capture') {
-      playNoiseBurst(t, 0.14, 520, 0.3, 1.5);
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.connect(gain); gain.connect(audioCtx.destination);
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(460, t);
-      osc.frequency.exponentialRampToValueAtTime(80, t + 0.28);
-      gain.gain.setValueAtTime(0.26, t);
-      gain.gain.exponentialRampToValueAtTime(0.01, t + 0.3);
-      osc.start(t); osc.stop(t + 0.3);
+      // Punchy impact crunch + dramatic falling slide back to home base
+      playNoiseBurst(t, 0.16, 620, 0.36, 1.4);
+      const impact = audioCtx.createOscillator();
+      const ig = audioCtx.createGain();
+      impact.type = 'square';
+      impact.frequency.setValueAtTime(220, t);
+      impact.frequency.exponentialRampToValueAtTime(65, t + 0.14);
+      ig.gain.setValueAtTime(0.24, t);
+      ig.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      impact.connect(ig); ig.connect(audioCtx.destination);
+      impact.start(t); impact.stop(t + 0.16);
+
+      const slide = audioCtx.createOscillator();
+      const sg = audioCtx.createGain();
+      slide.type = 'sawtooth';
+      slide.frequency.setValueAtTime(680, t + 0.05);
+      slide.frequency.exponentialRampToValueAtTime(110, t + 0.38);
+      sg.gain.setValueAtTime(0.18, t + 0.05);
+      sg.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+      slide.connect(sg); sg.connect(audioCtx.destination);
+      slide.start(t + 0.05); slide.stop(t + 0.41);
     } else if (type === 'tick') {
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
@@ -155,21 +166,106 @@ function playSound(type) {
       gain.gain.setValueAtTime(0.14, t);
       gain.gain.exponentialRampToValueAtTime(0.01, t + 0.055);
       osc.start(t); osc.stop(t + 0.06);
-    } else if (type === 'win') {
-      const notes = [523.25, 659.25, 783.99, 1046.5];
-      notes.forEach((freq, i) => {
+    } else if (type === 'pinHome') {
+      // Bright triumphant chime when a single pin reaches the center
+      [587.33, 783.99, 1046.5].forEach((freq, i) => {
         const o = audioCtx.createOscillator();
         const g = audioCtx.createGain();
         o.type = 'triangle';
         o.connect(g); g.connect(audioCtx.destination);
-        o.frequency.setValueAtTime(freq, t + i * 0.11);
-        g.gain.setValueAtTime(0.18, t + i * 0.11);
-        g.gain.exponentialRampToValueAtTime(0.005, t + i * 0.11 + 0.34);
-        o.start(t + i * 0.11);
-        o.stop(t + i * 0.11 + 0.34);
+        o.frequency.setValueAtTime(freq, t + i * 0.08);
+        g.gain.setValueAtTime(0.2, t + i * 0.08);
+        g.gain.exponentialRampToValueAtTime(0.005, t + i * 0.08 + 0.3);
+        o.start(t + i * 0.08);
+        o.stop(t + i * 0.08 + 0.32);
+      });
+    } else if (type === 'win') {
+      // Grand celebratory fanfare
+      const notes = [
+        { f: 523.25, dt: 0.00, d: 0.22 },
+        { f: 659.25, dt: 0.10, d: 0.22 },
+        { f: 783.99, dt: 0.20, d: 0.22 },
+        { f: 1046.5, dt: 0.32, d: 0.55 },
+        { f: 783.99, dt: 0.32, d: 0.55 },
+        { f: 659.25, dt: 0.32, d: 0.55 }
+      ];
+      notes.forEach(({ f, dt, d }) => {
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = 'triangle';
+        o.connect(g); g.connect(audioCtx.destination);
+        o.frequency.setValueAtTime(f, t + dt);
+        g.gain.setValueAtTime(0.2, t + dt);
+        g.gain.exponentialRampToValueAtTime(0.003, t + dt + d);
+        o.start(t + dt);
+        o.stop(t + dt + d + 0.02);
+      });
+    } else if (type === 'emojiLaugh') {
+      // Cheerful bouncy giggle chirps
+      [0, 0.09, 0.18, 0.27].forEach((dt, i) => {
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(520 + (i % 2) * 140, t + dt);
+        o.frequency.exponentialRampToValueAtTime(760 + (i % 2) * 110, t + dt + 0.06);
+        g.gain.setValueAtTime(0.16, t + dt);
+        g.gain.exponentialRampToValueAtTime(0.005, t + dt + 0.08);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(t + dt); o.stop(t + dt + 0.085);
+      });
+    } else if (type === 'emojiFire') {
+      // Rising fiery whoosh + crackle
+      playNoiseBurst(t, 0.28, 900, 0.24, 1.1);
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(190, t);
+      o.frequency.exponentialRampToValueAtTime(560, t + 0.22);
+      g.gain.setValueAtTime(0.1, t);
+      g.gain.exponentialRampToValueAtTime(0.004, t + 0.25);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(t); o.stop(t + 0.26);
+    } else if (type === 'emojiClap') {
+      // Triple crisp hand clap
+      [0, 0.11, 0.22].forEach(dt => playNoiseBurst(t + dt, 0.075, 1650, 0.28, 2.2));
+    } else if (type === 'emojiCry') {
+      // Playful sad descending wah-wah
+      const segs = [
+        { f1: 392, f2: 370, dt: 0.00, d: 0.18 },
+        { f1: 349, f2: 262, dt: 0.19, d: 0.34 }
+      ];
+      segs.forEach(({ f1, f2, dt, d }) => {
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(f1, t + dt);
+        o.frequency.exponentialRampToValueAtTime(f2, t + dt + d);
+        g.gain.setValueAtTime(0.18, t + dt);
+        g.gain.exponentialRampToValueAtTime(0.004, t + dt + d);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(t + dt); o.stop(t + dt + d + 0.02);
       });
     }
   } catch (e) {}
+}
+
+const EMOJI_SOUND_MAP = {
+  '😂': 'emojiLaugh',
+  '🔥': 'emojiFire',
+  '👏': 'emojiClap',
+  '😭': 'emojiCry',
+  '🎲': 'dice'
+};
+
+function spawnFloatingEmoji(emoji) {
+  const layer = document.getElementById('floatingEmojiLayer');
+  if (!layer) return;
+  const el = document.createElement('span');
+  el.className = 'floating-emoji';
+  el.textContent = emoji;
+  el.style.left = `${22 + Math.random() * 56}%`;
+  layer.appendChild(el);
+  setTimeout(() => el.remove(), 1700);
 }
 
 function toggleSound() {
@@ -296,12 +392,22 @@ const PLAYER_CONFIG = {
   blue:   { startPos: 39, homeEntryPos: 37 }
 };
 
+const TEAM_MAP = { red: 'A', yellow: 'A', green: 'B', blue: 'B' };
+
 const HOME_BASES = {
   red:    [[2, 2], [4, 2], [2, 4], [4, 4]],
   green:  [[11, 2], [13, 2], [11, 4], [13, 4]],
   yellow: [[11, 11], [13, 11], [11, 13], [13, 13]],
   blue:   [[2, 11], [4, 11], [2, 13], [4, 13]]
 };
+
+function getBaseDockCoords(clr, idx) {
+  if (fastMode) {
+    // 2 balanced diagonal docks in the center of the tray
+    return idx === 0 ? HOME_BASES[clr][0] : HOME_BASES[clr][3];
+  }
+  return HOME_BASES[clr][idx] || HOME_BASES[clr][0];
+}
 
 let currentRotationAngle = 1.5 * Math.PI;
 
@@ -328,10 +434,17 @@ let diceRolled = false;
 let diceValue = null;
 let validMoves = [];
 let isGameActive = false;
+let fastMode = false;
+let teamMode = false;
+let pinCount = 4;
+let controlledColor = null;
 
 let activePawnHop = null;
+const capturedPinFlights = [];
 const landingRipples = [];
 const particles = [];
+let confettiAnimId = null;
+let confettiPieces = [];
 
 let clientTimerInterval = null;
 let lastTickSecond = -1;
@@ -523,6 +636,26 @@ function addBot() { socket.emit('addBot'); }
 function removeBot() { socket.emit('removeBot'); }
 function startGame() { initAudio(); socket.emit('startGame'); }
 
+function toggleFastMode() {
+  if (!isHost) return;
+  hapticEvent('tap');
+  socket.emit('updateRoomSettings', { fastMode: !fastMode });
+}
+
+function toggleTeamMode() {
+  if (!isHost) return;
+  hapticEvent('tap');
+  socket.emit('updateRoomSettings', { teamMode: !teamMode });
+}
+
+function requestRematch() {
+  initAudio();
+  hapticEvent('tap');
+  const btn = document.getElementById('btnRematch');
+  if (btn) { btn.disabled = true; btn.textContent = 'Waiting for players...'; }
+  socket.emit('requestRematch');
+}
+
 function rollDice() {
   if (!isMyTurn || diceRolled || activePawnHop) return;
   initAudio();
@@ -629,9 +762,15 @@ function leaveRoomToHome() {
   diceValue = null;
   validMoves = [];
   activePawnHop = null;
+  capturedPinFlights.length = 0;
   isGameActive = false;
+  fastMode = false;
+  teamMode = false;
+  pinCount = 4;
+  controlledColor = null;
   landingRipples.length = 0;
   particles.length = 0;
+  stopConfetti();
 
   document.getElementById('gameOverOverlay').style.display = 'none';
   const chat = document.getElementById('chatMessages');
@@ -680,6 +819,8 @@ socket.on('roomCreated', (data) => {
   hostId = data.hostId || myId;
   isHost = true;
   players = data.players;
+  fastMode = !!data.fastMode;
+  teamMode = !!data.teamMode;
   isGameActive = false;
 
   updateLobbyHeader();
@@ -694,6 +835,8 @@ socket.on('roomJoined', (data) => {
   hostId = data.hostId || null;
   isHost = hostId === myId;
   players = data.players;
+  fastMode = !!data.fastMode;
+  teamMode = !!data.teamMode;
 
   updateLobbyHeader();
   renderLobbyPlayers();
@@ -702,6 +845,14 @@ socket.on('roomJoined', (data) => {
   } else {
     showScreen('lobby');
   }
+  playSound('pop');
+});
+
+socket.on('roomSettingsUpdated', (data) => {
+  fastMode = !!data.fastMode;
+  teamMode = !!data.teamMode;
+  updateLobbyHeader();
+  renderLobbyPlayers();
   playSound('pop');
 });
 
@@ -738,13 +889,24 @@ socket.on('gameStarted', (data) => {
   players = data.players;
   tokens = data.tokens;
   currentPlayerIndex = data.currentPlayerIndex;
+  fastMode = !!data.fastMode;
+  teamMode = !!data.teamMode;
+  pinCount = data.pinCount || (fastMode ? 2 : 4);
+  controlledColor = data.controlledColor || players[currentPlayerIndex]?.color || null;
   diceValue = data.diceValue || null;
   diceRolled = !!data.diceRolled;
   validMoves = [];
   activePawnHop = null;
+  capturedPinFlights.length = 0;
   isGameActive = true;
   landingRipples.length = 0;
   particles.length = 0;
+  stopConfetti();
+
+  const btnRematch = document.getElementById('btnRematch');
+  if (btnRematch) { btnRematch.disabled = false; btnRematch.textContent = '🔄 Rematch'; }
+  const rematchStatus = document.getElementById('rematchStatus');
+  if (rematchStatus) rematchStatus.textContent = '';
 
   document.getElementById('gameRoomCode').textContent = currentRoom;
   document.getElementById('gameOverOverlay').style.display = 'none';
@@ -755,10 +917,17 @@ socket.on('gameStarted', (data) => {
   updateTurnUI();
   showScreen('game');
   requestAnimationFrame(syncTimerRingSize);
-  playSound('win');
+  playSound('pinHome');
 
   if (data.reconnected) {
     addChatMessage('System', 'Game restored!', '#15803d', true);
+  }
+});
+
+socket.on('rematchUpdate', (data) => {
+  const el = document.getElementById('rematchStatus');
+  if (el) {
+    el.textContent = `${data.readyCount}/${data.neededCount} ready for rematch`;
   }
 });
 
@@ -791,6 +960,7 @@ socket.on('diceRolled', (data) => {
 
 socket.on('validMoves', (data) => {
   validMoves = data.moves || [];
+  if (data.controlledColor) controlledColor = data.controlledColor;
   if (autoMoveTimeout) { clearTimeout(autoMoveTimeout); autoMoveTimeout = null; }
 
   if (data.autoMove && validMoves.length >= 1) {
@@ -818,22 +988,24 @@ socket.on('tokenCaptured', (data) => {
 });
 
 socket.on('playerFinished', (data) => {
-  const ord = ['1st', '2nd', '3rd', '4th'][data.rank - 1] || `${data.rank}th`;
-  const msg = `${data.playerName} finished ${ord}!`;
+  const msg = data.helpingTeammate
+    ? `${data.playerName} finished — now helping teammate!`
+    : `${data.playerName} finished ${['1st', '2nd', '3rd', '4th'][data.rank - 1] || `${data.rank}th`}!`;
   addChatMessage('Game', msg, COLORS[data.playerColor]?.dark || '#0f172a', true);
   showToast(`🏁 ${msg}`, 2600);
-  playSound('win');
+  playSound('pinHome');
 });
 
 socket.on('extraTurn', (data) => {
   setMessage(data.reason);
-  const isMe = data.playerColor === getMyPlayer()?.color;
+  const isMe = players[currentPlayerIndex]?.id === myId;
   if (isMe) showToast(data.reason, 1800);
 });
 
 socket.on('turnChanged', (data) => {
   const wasMyTurn = isMyTurn;
   currentPlayerIndex = data.currentPlayerIndex;
+  controlledColor = data.controlledColor || players[currentPlayerIndex]?.color || null;
   diceRolled = false;
   diceValue = null;
   validMoves = [];
@@ -864,6 +1036,11 @@ socket.on('gameOver', (data) => {
 
 socket.on('chatMessage', (data) => {
   const colorHex = COLORS[data.playerColor]?.dark || '#0f172a';
+  const trimmed = (data.message || '').trim();
+  if (EMOJI_SOUND_MAP[trimmed]) {
+    playSound(EMOJI_SOUND_MAP[trimmed]);
+    spawnFloatingEmoji(trimmed);
+  }
   addChatMessage(data.playerName, data.message, colorHex, false, data.avatar);
 });
 
@@ -881,6 +1058,17 @@ function updateLobbyHeader() {
   const waitingMsg = document.getElementById('waitingMsg');
   if (hostControls) hostControls.style.display = isHost ? 'flex' : 'none';
   if (waitingMsg) waitingMsg.style.display = isHost ? 'none' : 'block';
+
+  const fastBtn = document.getElementById('toggleFastMode');
+  const teamBtn = document.getElementById('toggleTeamMode');
+  if (fastBtn) {
+    fastBtn.classList.toggle('active', fastMode);
+    fastBtn.disabled = !isHost;
+  }
+  if (teamBtn) {
+    teamBtn.classList.toggle('active', teamMode);
+    teamBtn.disabled = !isHost;
+  }
 }
 
 function renderLobbyPlayers() {
@@ -892,6 +1080,8 @@ function renderLobbyPlayers() {
   list.innerHTML = players.map(p => {
     const isMe = p.id === myId;
     const clr = COLORS[p.color] || COLORS.red;
+    const team = TEAM_MAP[p.color] || 'A';
+    const teamTag = teamMode ? `<span class="team-badge team-${team}">Team ${team}</span>` : '';
     const badge = p.id === hostId ? 'Host' : (p.isBot ? 'Bot' : (isMe ? 'You' : clr.name));
 
     return `
@@ -899,7 +1089,7 @@ function renderLobbyPlayers() {
         <div class="lp-left">
           <div class="lp-avatar" style="background:${clr.hex};">${escapeHtml(p.avatar || '😎')}</div>
           <div class="lp-info">
-            <span class="lp-name">${escapeHtml(p.name)}${isMe ? ' (You)' : ''}</span>
+            <span class="lp-name">${escapeHtml(p.name)}${isMe ? ' (You)' : ''}${teamTag}</span>
             <span class="lp-color" style="color:${clr.dark};">${clr.name}</span>
           </div>
         </div>
@@ -914,7 +1104,7 @@ function renderLobbyPlayers() {
   const hasBot = players.some(p => p.isBot);
   if (addBtn) addBtn.disabled = players.length >= 4;
   if (remBtn) remBtn.disabled = !hasBot;
-  if (startBtn) startBtn.disabled = players.length < 2;
+  if (startBtn) startBtn.disabled = teamMode ? players.length !== 4 : players.length < 2;
 }
 
 function updateTurnUI() {
@@ -923,7 +1113,10 @@ function updateTurnUI() {
 
   const me = getMyPlayer();
   isMyTurn = Boolean(me && cur.id === me.id);
-  const clr = COLORS[cur.color] || COLORS.red;
+  const activeColor = controlledColor || cur.color;
+  const clr = COLORS[activeColor] || COLORS.red;
+  const helpingMate = teamMode && activeColor !== cur.color;
+  const matePlayer = helpingMate ? getPlayerByColor(activeColor) : null;
 
   const turnText = document.getElementById('turnText');
   const turnDot = document.getElementById('turnDot');
@@ -931,7 +1124,11 @@ function updateTurnUI() {
 
   if (turnDot) turnDot.style.background = clr.hex;
   if (turnText) {
-    turnText.textContent = isMyTurn ? 'Your Turn!' : `${cur.name}'s Turn`;
+    if (isMyTurn) {
+      turnText.textContent = matePlayer ? `Your Turn (${matePlayer.name})` : 'Your Turn!';
+    } else {
+      turnText.textContent = matePlayer ? `${cur.name} (${matePlayer.name})` : `${cur.name}'s Turn`;
+    }
     turnText.style.color = isMyTurn ? clr.dark : '#0f172a';
   }
 
@@ -955,6 +1152,9 @@ function renderGamePlayers() {
     const clr = COLORS[p.color] || COLORS.red;
     const toks = tokens[p.color] || [];
     const fin = toks.filter(t => t.state === 'finished').length;
+    const total = toks.length || pinCount;
+    const team = TEAM_MAP[p.color] || 'A';
+    const teamTag = teamMode ? `<span class="team-badge team-${team}">${team}</span>` : '';
     const borderStyle = isCur ? `border-color:${clr.hex};` : '';
     const opacityStyle = p.disconnected ? 'opacity:0.45;' : '';
 
@@ -962,9 +1162,9 @@ function renderGamePlayers() {
       <div class="gp-item ${isCur ? 'active-turn' : ''}" style="${borderStyle}${opacityStyle}">
         <div class="gp-left">
           <div class="gp-avatar" style="background:${clr.hex};">${escapeHtml(p.avatar || '😎')}</div>
-          <span class="gp-name">${escapeHtml(p.name)}${p.disconnected ? ' (off)' : ''}</span>
+          <span class="gp-name">${escapeHtml(p.name)}${teamTag}${p.disconnected ? ' (off)' : ''}</span>
         </div>
-        <span class="gp-score">${fin}/4</span>
+        <span class="gp-score">${fin}/${total}</span>
       </div>
     `;
   }).join('');
@@ -1032,26 +1232,38 @@ function renderDicePips(val) {
 function showGameOver(data) {
   const overlay = document.getElementById('gameOverOverlay');
   const heading = document.getElementById('gameOverHeading');
+  const sub = document.getElementById('gameOverSub');
   const results = document.getElementById('gameOverResults');
+  const btnRematch = document.getElementById('btnRematch');
+  const rematchStatus = document.getElementById('rematchStatus');
   if (!overlay || !results) return;
 
+  if (btnRematch) { btnRematch.disabled = false; btnRematch.textContent = '🔄 Rematch'; }
+  if (rematchStatus) rematchStatus.textContent = '';
+
   const summary = data.summary || [];
-  const winner = summary[0];
-  if (heading && winner) {
-    heading.textContent = `${winner.name} Wins!`;
+  if (data.teamMode && data.winningNames) {
+    if (heading) heading.textContent = `${data.winningNames} Win!`;
+    if (sub) sub.textContent = `Team ${data.winningTeam} conquered the board!`;
+  } else {
+    const winner = summary[0];
+    if (heading && winner) heading.textContent = `${winner.name} Wins!`;
+    if (sub) sub.textContent = 'Great match, everyone!';
   }
 
   const medals = ['🥇', '🥈', '🥉', '4th'];
-  results.innerHTML = summary.map((r, idx) => {
+  results.innerHTML = summary.map((r) => {
     const clr = COLORS[r.color] || COLORS.red;
-    const medal = medals[r.rank - 1] || `${r.rank}th`;
+    const total = r.totalPins || pinCount;
+    const medal = data.teamMode ? (r.rank === 1 ? '🏆' : '—') : (medals[r.rank - 1] || `${r.rank}th`);
+    const teamTag = data.teamMode ? `<span class="team-badge team-${r.team}">Team ${r.team}</span>` : '';
     return `
-      <div class="result-item ${idx === 0 ? 'rank-1' : ''}">
+      <div class="result-item ${r.rank === 1 ? 'rank-1' : ''}">
         <div class="result-left">
           <div class="result-avatar" style="background:${clr.hex};">${escapeHtml(r.avatar || '😎')}</div>
           <div>
-            <div class="result-name">${escapeHtml(r.name)}</div>
-            <div class="result-meta">${r.finished || 0}/4 home · ${r.captures || 0} captures · ${r.sixes || 0} sixes</div>
+            <div class="result-name">${escapeHtml(r.name)}${teamTag}</div>
+            <div class="result-meta">${r.finished || 0}/${total} home · ${r.captures || 0} captures · ${r.sixes || 0} sixes</div>
           </div>
         </div>
         <span class="result-rank">${medal}</span>
@@ -1061,6 +1273,73 @@ function showGameOver(data) {
 
   overlay.style.display = 'flex';
   addCelebrationParticles(boardPx / 2, boardPx / 2, 42);
+  launchConfetti();
+}
+
+function launchConfetti() {
+  const c = document.getElementById('confettiCanvas');
+  if (!c) return;
+  const ctxC = c.getContext('2d');
+  c.style.display = 'block';
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = window.innerWidth, h = window.innerHeight;
+  c.width = w * dpr;
+  c.height = h * dpr;
+  ctxC.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const palette = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#a855f7', '#ec4899'];
+  confettiPieces = Array.from({ length: 110 }, () => ({
+    x: Math.random() * w,
+    y: -20 - Math.random() * h * 0.6,
+    vx: (Math.random() - 0.5) * 3.5,
+    vy: 2.5 + Math.random() * 4.5,
+    size: 6 + Math.random() * 6,
+    rot: Math.random() * Math.PI * 2,
+    vrot: (Math.random() - 0.5) * 0.2,
+    color: palette[Math.floor(Math.random() * palette.length)]
+  }));
+
+  if (confettiAnimId) cancelAnimationFrame(confettiAnimId);
+  const start = Date.now();
+  function tick() {
+    ctxC.clearRect(0, 0, w, h);
+    let alive = false;
+    for (const p of confettiPieces) {
+      p.x += p.vx;
+      p.y += p.vy;
+      p.rot += p.vrot;
+      if (p.y < h + 24) alive = true;
+      ctxC.save();
+      ctxC.translate(p.x, p.y);
+      ctxC.rotate(p.rot);
+      ctxC.fillStyle = p.color;
+      ctxC.fillRect(-p.size / 2, -p.size / 4, p.size, p.size * 0.55);
+      ctxC.restore();
+    }
+    if (alive && Date.now() - start < 4500) {
+      confettiAnimId = requestAnimationFrame(tick);
+    } else {
+      stopConfetti();
+    }
+  }
+  confettiAnimId = requestAnimationFrame(tick);
+}
+
+function stopConfetti() {
+  if (confettiAnimId) {
+    cancelAnimationFrame(confettiAnimId);
+    confettiAnimId = null;
+  }
+  const c = document.getElementById('confettiCanvas');
+  if (c) c.style.display = 'none';
+}
+
+function triggerBoardShake() {
+  const frame = document.getElementById('boardFrame');
+  if (!frame) return;
+  frame.classList.remove('board-shake');
+  void frame.offsetWidth;
+  frame.classList.add('board-shake');
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -1104,6 +1383,7 @@ function gameLoop() {
     drawBoard();
     drawAllPawns(now);
     updateAndDrawActiveHop(now);
+    updateAndDrawCapturedFlights(now);
     updateAndDrawLandingRipples(now);
     updateAndDrawParticles();
 
@@ -1181,7 +1461,7 @@ function startBoxByBoxHop(data) {
     const cs = cellSize;
     let startX, startY;
     if (prevTok.state === 'home') {
-      const b = HOME_BASES[data.playerColor][data.move.tokenIndex];
+      const b = getBaseDockCoords(data.playerColor, data.move.tokenIndex);
       startX = b[0] * cs;
       startY = b[1] * cs;
     } else if (prevTok.state === 'active') {
@@ -1278,18 +1558,52 @@ function finishActiveHop() {
   if (ah.captured) {
     hapticEvent('capture');
     playSound('capture');
+    triggerBoardShake();
     const finalWp = ah.waypoints[ah.waypoints.length - 1];
-    if (finalWp) addCaptureParticles(finalWp.x, finalWp.y);
+    if (finalWp) {
+      addCaptureParticles(finalWp.x, finalWp.y);
+      // Fly the captured pin smoothly back to its home dock
+      const [dc, dr] = getBaseDockCoords(ah.captured.color, ah.captured.tokenIndex);
+      capturedPinFlights.push({
+        color: ah.captured.color,
+        tokenIndex: ah.captured.tokenIndex,
+        startX: finalWp.x,
+        startY: finalWp.y,
+        endX: dc * cellSize,
+        endY: dr * cellSize,
+        startTime: Date.now(),
+        duration: 420
+      });
+    }
   }
   if (ah.tokenFinished) {
     hapticEvent('finish');
-    playSound('win');
+    playSound('pinHome');
     addCelebrationParticles(7.5 * cellSize, 7.5 * cellSize, 28);
   }
 
   activePawnHop = null;
   updateTurnUI();
   renderGamePlayers();
+}
+
+function updateAndDrawCapturedFlights(now) {
+  for (let i = capturedPinFlights.length - 1; i >= 0; i--) {
+    const f = capturedPinFlights[i];
+    const t = Math.min(1, (now - f.startTime) / f.duration);
+    if (t >= 1) {
+      capturedPinFlights.splice(i, 1);
+      continue;
+    }
+    const ease = 1 - Math.pow(1 - t, 3);
+    const x = f.startX + (f.endX - f.startX) * ease;
+    const y = f.startY + (f.endY - f.startY) * ease;
+    const arc = Math.sin(t * Math.PI);
+    const lift = arc * 36;
+    const cos = Math.cos(-currentRotationAngle);
+    const sin = Math.sin(-currentRotationAngle);
+    drawPiece(x + sin * lift, y - cos * lift, f.color, f.tokenIndex + 1, false, 1 + 0.25 * arc, now);
+  }
 }
 
 // ─── Board Drawing ──────────────────────────────────────────
@@ -1338,8 +1652,9 @@ function drawPlayerBase(col, row, w, h, clr) {
   ctx.fill();
   ctx.restore();
 
-  // 4 clean recessed piece docks (no numbers)
-  HOME_BASES[clr].forEach(([bc, br]) => {
+  // Clean recessed piece docks (2 in Fast Mode, 4 in Classic)
+  const dockList = fastMode ? [getBaseDockCoords(clr, 0), getBaseDockCoords(clr, 1)] : HOME_BASES[clr];
+  dockList.forEach(([bc, br]) => {
     const bx = bc * cs, by = br * cs;
     const rad = cs * 0.43;
 
@@ -1536,7 +1851,7 @@ function getAllPawnsAtPosition(type, trackPos, homeColor, homePos) {
   for (const clr of COLOR_ORDER) {
     const toks = tokens[clr];
     if (!toks) continue;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < toks.length; i++) {
       const t = toks[i];
       if (activePawnHop && activePawnHop.color === clr && activePawnHop.tokenIndex === i) continue;
 
@@ -1570,7 +1885,7 @@ function getStackOffsets(count, idx) {
 
 function drawAllPawns(now) {
   const cs = cellSize;
-  const myColor = getMyPlayer()?.color;
+  const activeColor = controlledColor || getMyPlayer()?.color;
   const drawnTrack = new Set();
   const drawnHomeCol = new Set();
 
@@ -1578,14 +1893,16 @@ function drawAllPawns(now) {
     const toks = tokens[clr];
     if (!toks) continue;
 
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < toks.length; i++) {
       const tok = toks[i];
       if (tok.state === 'finished') continue;
       if (activePawnHop && activePawnHop.color === clr && activePawnHop.tokenIndex === i) continue;
+      // Hide home pin while it's flying back after a capture
+      if (capturedPinFlights.some(f => f.color === clr && f.tokenIndex === i)) continue;
 
       if (tok.state === 'home') {
-        const [bc, br] = HOME_BASES[clr][i];
-        const isSel = isMyTurn && clr === myColor && validMoves.some(m => m.tokenIndex === i);
+        const [bc, br] = getBaseDockCoords(clr, i);
+        const isSel = isMyTurn && clr === activeColor && validMoves.some(m => m.tokenIndex === i);
         drawPiece(bc * cs, br * cs, clr, i + 1, isSel, 1, now);
       } else if (tok.state === 'active') {
         const key = `t_${tok.trackPos}`;
@@ -1598,7 +1915,7 @@ function drawAllPawns(now) {
 
         group.forEach((g, idx) => {
           const { scale, ox, oy } = getStackOffsets(group.length, idx);
-          const isSel = isMyTurn && g.color === myColor && validMoves.some(m => m.tokenIndex === g.tokenIndex);
+          const isSel = isMyTurn && g.color === activeColor && validMoves.some(m => m.tokenIndex === g.tokenIndex);
           drawPiece(cx + ox, cy + oy, g.color, g.tokenIndex + 1, isSel, scale, now);
         });
       } else if (tok.state === 'homeColumn') {
@@ -1612,7 +1929,7 @@ function drawAllPawns(now) {
 
         group.forEach((g, idx) => {
           const { scale, ox, oy } = getStackOffsets(group.length, idx);
-          const isSel = isMyTurn && g.color === myColor && validMoves.some(m => m.tokenIndex === g.tokenIndex);
+          const isSel = isMyTurn && g.color === activeColor && validMoves.some(m => m.tokenIndex === g.tokenIndex);
           drawPiece(cx + ox, cy + oy, g.color, g.tokenIndex + 1, isSel, scale, now);
         });
       }
@@ -1854,23 +2171,24 @@ function handleCanvasTap(clientX, clientY) {
   const my = cy + (dx * sin + dy * cos);
 
   const cs = cellSize;
-  const myColor = getMyPlayer()?.color;
-  if (!myColor || !tokens[myColor]) return;
+  const activeColor = controlledColor || getMyPlayer()?.color;
+  if (!activeColor || !tokens[activeColor]) return;
 
   let best = -1, minDist = Infinity;
   const hit = Math.max(cs * 0.9, 34);
 
   for (const move of validMoves) {
     const ti = move.tokenIndex;
-    const tok = tokens[myColor][ti];
+    const tok = tokens[activeColor][ti];
+    if (!tok) continue;
     let px, py;
     if (tok.state === 'home') {
-      [px, py] = HOME_BASES[myColor][ti].map(v => v * cs);
+      [px, py] = getBaseDockCoords(activeColor, ti).map(v => v * cs);
     } else if (tok.state === 'active') {
       const [c, r] = TRACK[tok.trackPos];
       px = c * cs + cs / 2; py = r * cs + cs / 2;
     } else if (tok.state === 'homeColumn') {
-      const [c, r] = HOME_PATHS[myColor][tok.homePos];
+      const [c, r] = HOME_PATHS[activeColor][tok.homePos];
       px = c * cs + cs / 2; py = r * cs + cs / 2;
     } else continue;
 
@@ -1929,4 +2247,9 @@ window.addEventListener('DOMContentLoaded', () => {
       tryAutoRejoin();
     }
   });
+
+  // Register PWA service worker for home-screen install support
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
 });

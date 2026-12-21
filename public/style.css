@@ -698,7 +698,61 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-bottom: 18px;
+  margin-bottom: 12px;
+}
+
+.mode-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.mode-pill {
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+
+.mode-pill:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.mode-pill.active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.mode-pill:disabled {
+  cursor: default;
+  opacity: 0.78;
+}
+
+.team-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 999px;
+  margin-left: 5px;
+  vertical-align: middle;
+}
+
+.team-badge.team-A {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.team-badge.team-B {
+  background: #dbeafe;
+  color: #1d4ed8;
 }
 
 .lobby-player-item {
@@ -905,6 +959,66 @@ body {
   padding: 6px;
   box-shadow: var(--shadow-lg), 0 0 0 1px rgba(15, 23, 42, 0.06);
   position: relative;
+  overflow: hidden;
+}
+
+.board-frame.board-shake {
+  animation: boardShake 0.34s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes boardShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  18%      { transform: translate3d(-5px, 2px, 0); }
+  36%      { transform: translate3d(5px, -3px, 0); }
+  54%      { transform: translate3d(-4px, 2px, 0); }
+  72%      { transform: translate3d(3px, -1px, 0); }
+}
+
+.floating-emoji-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 10;
+}
+
+.floating-emoji {
+  position: absolute;
+  bottom: 18%;
+  font-size: 38px;
+  filter: drop-shadow(0 6px 12px rgba(15, 23, 42, 0.25));
+  animation: emojiFloatUp 1.65s cubic-bezier(0.2, 0.85, 0.35, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes emojiFloatUp {
+  0%   { opacity: 0; transform: translate(-50%, 18px) scale(0.5); }
+  16%  { opacity: 1; transform: translate(-50%, -10px) scale(1.25); }
+  75%  { opacity: 1; transform: translate(-50%, -140px) scale(1.0); }
+  100% { opacity: 0; transform: translate(-50%, -210px) scale(0.85); }
+}
+
+.confetti-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  pointer-events: none;
+  z-index: 210;
+  display: none;
+}
+
+.modal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rematch-status {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  min-height: 16px;
 }
 
 #boardCanvas {

@@ -7,12 +7,18 @@
   <meta name="description" content="Play fast, fun multiplayer Ludo online with 2–4 friends. Share a room link on WhatsApp and start playing in seconds!">
   <meta property="og:title" content="Ludo Friends — Play Online">
   <meta property="og:description" content="Tap to join my Ludo room and play right in your browser!">
-  <meta name="theme-color" content="#f4f7fb">
+  <meta name="theme-color" content="#f3f6fb">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Ludo">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=5">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect x='8' y='8' width='84' height='84' rx='22' fill='%234f46e5'/><circle cx='33' cy='33' r='11' fill='%23ef4444'/><circle cx='67' cy='33' r='11' fill='%2322c55e'/><circle cx='67' cy='67' r='11' fill='%23f59e0b'/><circle cx='33' cy='67' r='11' fill='%233b82f6'/></svg>">
+  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="icon" type="image/png" href="icon-192.png">
 </head>
 <body>
 
@@ -141,6 +147,16 @@
 
       <div id="playerList" class="lobby-player-list"></div>
 
+      <!-- Compact Mode Toggles (Classic/Fast & Solo/Team 2v2) -->
+      <div class="mode-row" id="lobbyModeRow">
+        <button type="button" id="toggleFastMode" class="mode-pill" onclick="toggleFastMode()">
+          ⚡ Fast (2 pins)
+        </button>
+        <button type="button" id="toggleTeamMode" class="mode-pill" onclick="toggleTeamMode()">
+          🤝 Team 2v2
+        </button>
+      </div>
+
       <div id="hostControls" class="host-controls" style="display:none">
         <div class="bot-row">
           <button id="btnAddBot" type="button" class="btn btn-soft btn-sm" onclick="addBot()">+ Add Bot</button>
@@ -184,8 +200,9 @@
 
       <!-- Square Ludo Board -->
       <div class="board-stage">
-        <div class="board-frame">
+        <div class="board-frame" id="boardFrame">
           <canvas id="boardCanvas"></canvas>
+          <div id="floatingEmojiLayer" class="floating-emoji-layer" aria-hidden="true"></div>
         </div>
       </div>
 
@@ -249,6 +266,7 @@
 </main>
 
 <!-- ───── Game Over Modal ───── -->
+<canvas id="confettiCanvas" class="confetti-canvas" aria-hidden="true"></canvas>
 <div id="gameOverOverlay" class="overlay" style="display:none">
   <div class="card modal-card">
     <div class="trophy-burst" aria-hidden="true">🏆</div>
@@ -258,8 +276,12 @@
     <div id="gameOverResults" class="results-list"></div>
 
     <div class="modal-actions">
-      <button type="button" class="btn btn-primary btn-lg btn-block" onclick="leaveRoomToHome()">
-        Play Again
+      <button type="button" id="btnRematch" class="btn btn-primary btn-lg btn-block" onclick="requestRematch()">
+        🔄 Rematch
+      </button>
+      <p id="rematchStatus" class="rematch-status"></p>
+      <button type="button" class="btn btn-soft btn-block" onclick="leaveRoomToHome()">
+        Leave Room
       </button>
     </div>
   </div>
@@ -267,6 +289,6 @@
 
 <!-- Socket.io client from CDN (fast, version-matched to server ^4.7.5) -->
 <script src="https://cdn.socket.io/4.7.5/socket.io.min.js" crossorigin="anonymous"></script>
-<script src="game.js?v=6"></script>
+<script src="game.js?v=7"></script>
 </body>
 </html>
