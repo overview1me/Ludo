@@ -2,7 +2,6 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
-const db = require('./db.js');
 
 const app = express();
 const server = http.createServer(app);
@@ -20,27 +19,6 @@ app.use((req, res, next) => {
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-// ─── REST Endpoints for Profiles & Casino Economy ───────────
-
-app.get('/api/profile/:id', (req, res) => {
-  const profile = db.getProfile(req.params.id);
-  res.json(profile);
-});
-
-app.post('/api/profile', (req, res) => {
-  const { id, username, avatar } = req.body;
-  if (!id) return res.status(400).json({ error: 'Missing player ID' });
-  const updated = db.updateProfile(id, { username, avatar });
-  res.json(updated);
-});
-
-app.post('/api/bonus/claim', (req, res) => {
-  const { id } = req.body;
-  if (!id) return res.status(400).json({ error: 'Missing player ID' });
-  const result = db.claimHourlyBonus(id);
-  res.json(result);
-});
-
 // ─── Constants ──────────────────────────────────────────────
 const COLOR_ORDER = ['red', 'green', 'yellow', 'blue'];
 
@@ -54,31 +32,24 @@ const PLAYER_CONFIG = {
 const SAFE_POSITIONS = [0, 8, 13, 21, 26, 34, 39, 47];
 const TURN_TIMEOUT_SECONDS = 10;
 
-// Coin Reward Values
-const REWARD_FIRST_PLACE = 500;
-const REWARD_SECOND_PLACE = 200;
-const REWARD_THIRD_PLACE = 75;
-const REWARD_CAPTURE = 25;
-const REWARD_TOKEN_HOME = 50;
-const REWARD_ROLL_SIX = 10;
+const BOT_NAMES = ['Bot Alex', 'Bot Maya', 'Bot Sam', 'Bot Leo'];
+const BOT_AVATARS = ['🤖', '🦊', '🐼', '🐸'];
 
 // ─── Room Management ────────────────────────────────────────
 const rooms = new Map();
 
-// Sanitize player data for Socket.IO emission — never send raw room objects
 function sanitizePlayer(p) {
   return {
     id: p.id,
     persistentId: p.persistentId || null,
     name: p.name,
     color: p.color,
-    avatar: p.avatar || '👑',
+    avatar: p.avatar || '😎',
     isBot: !!p.isBot,
-    disconnected: !!p.disconnected,
-    inVoice: !!p.inVoice,
-    isMuted: !!p.isMuted
+    disconnected: !!p.disconnected
   };
 }
+
 function sanitizePlayers(players) {
   return players.map(sanitizePlayer);
 }
@@ -86,7 +57,7 @@ function sanitizePlayers(players) {
 function generateRoomCode() {
   let code;
   do {
-    code = String(Math.floor(100 + Math.random() * 900)); // 3-digit: 100-999
+    code = String(Math.floor(100 + Math.random() * 900));
   } while (rooms.has(code));
   return code;
 }
@@ -95,12 +66,20 @@ function createInitialTokens(colors) {
   const tokens = {};
   for (const c of colors) {
     tokens[c] = Array.from({ length: 4 }, () => ({
-      state: 'home',    // home | active | homeColumn | finished
+      state: 'home', // home | active | homeColumn | finished
       trackPos: -1,
-      homePos: -1       // 0 to 4 in home column
+      homePos: -1
     }));
   }
   return tokens;
+}
+
+function ensureMatchStats(room, color) {
+  if (!room.matchStats) room.matchStats = {};
+  if (!room.matchStats[color]) {
+    room.matchStats[color] = { captures: 0, finished: 0, sixes: 0 };
+  }
+  return room.matchStats[color];
 }
 
 // ─── Game Logic ─────────────────────────────────────────────
@@ -155,6 +134,19 @@ function getValidMoves(game, playerColor, diceValue) {
   return moves;
 }
 
+function canCaptureAt(game, playerColor, trackPos) {
+  if (SAFE_POSITIONS.includes(trackPos)) return false;
+  for (const color of COLOR_ORDER) {
+    if (color === playerColor) continue;
+    const tokens = game.tokens[color];
+    if (!tokens) continue;
+    if (tokens.some(t => t.state === 'active' && t.trackPos === trackPos)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function checkCapture(game, playerColor, trackPos) {
   if (SAFE_POSITIONS.includes(trackPos)) return null;
 
@@ -175,12 +167,14 @@ function checkCapture(game, playerColor, trackPos) {
 }
 
 function checkPlayerFinished(game, playerColor) {
-  return game.tokens[playerColor] && game.tokens[playerColor].every(t => t.state === 'finished');
+  return Boolean(
+    game.tokens[playerColor] &&
+    game.tokens[playerColor].every(t => t.state === 'finished')
+  );
 }
 
 function executeMove(game, playerColor, move) {
-  const tokens = game.tokens[playerColor];
-  const token = tokens[move.tokenIndex];
+  const token = game.tokens[playerColor][move.tokenIndex];
   let captured = null;
   let tokenFinished = false;
 
@@ -237,7 +231,7 @@ function advanceTurn(game) {
   game.consecutiveSixes = 0;
 }
 
-// ─── 7-Second Turn Timer Management ─────────────────────────
+// ─── 10-Second Turn Timer Management ────────────────────────
 
 function clearRoomTimer(room) {
   if (room.turnTimer) {
@@ -247,6 +241,13 @@ function clearRoomTimer(room) {
   room.turnTimerPhase = null;
 }
 
+function clearPendingTimer(room) {
+  if (room.pendingActionTimer) {
+    clearTimeout(room.pendingActionTimer);
+    room.pendingActionTimer = null;
+  }
+}
+
 function startTurnTimer(room, phase, duration = TURN_TIMEOUT_SECONDS) {
   clearRoomTimer(room);
   if (!room.gameStarted || room.gameOver) return;
@@ -254,33 +255,31 @@ function startTurnTimer(room, phase, duration = TURN_TIMEOUT_SECONDS) {
   const currentPlayer = room.players[room.currentPlayerIndex];
   if (!currentPlayer) return;
 
-  // Skip disconnected non-bot players
+  // Skip disconnected human players
   if (currentPlayer.disconnected && !currentPlayer.isBot) {
-    const hasAvailablePlayer = room.players.some(p => (!p.disconnected || p.isBot) && !room.winners.includes(p.color));
-    if (!hasAvailablePlayer) {
-      clearRoomTimer(room);
-      return;
-    }
+    const hasAvailable = room.players.some(
+      p => (!p.disconnected || p.isBot) && !room.winners.includes(p.color)
+    );
+    if (!hasAvailable) return;
+
     advanceTurn(room);
     io.in(room.code).emit('turnChanged', {
       currentPlayerIndex: room.currentPlayerIndex,
       currentPlayer: sanitizePlayer(room.players[room.currentPlayerIndex])
     });
-    setTimeout(() => {
+    clearPendingTimer(room);
+    room.pendingActionTimer = setTimeout(() => {
       startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
     }, 200);
     return;
   }
 
-  // Bots handle their own natural pacing
   if (currentPlayer.isBot) {
     scheduleBotTurnIfNeeded(room);
     return;
   }
 
   room.turnTimerPhase = phase;
-
-  // Broadcast timer start to all players in the room
   io.in(room.code).emit('turnTimerStart', {
     duration,
     phase,
@@ -295,70 +294,75 @@ function startTurnTimer(room, phase, duration = TURN_TIMEOUT_SECONDS) {
     const activePlayer = room.players[room.currentPlayerIndex];
     if (!activePlayer || activePlayer.id !== currentPlayer.id) return;
 
-    if (phase === 'roll') {
-      if (!room.diceRolled) {
+    if (phase === 'roll' && !room.diceRolled) {
+      io.in(room.code).emit('autoActionTriggered', {
+        action: 'roll',
+        playerColor: activePlayer.color,
+        playerName: activePlayer.name,
+        message: `Time's up! Auto-rolling for ${activePlayer.name}...`
+      });
+      handleRollDice(room, activePlayer);
+    } else if (phase === 'move' && room.diceRolled) {
+      const validMoves = getValidMoves(room, activePlayer.color, room.diceValue);
+      if (validMoves.length > 0) {
+        const bestMove = selectBestBotMove(room, activePlayer.color, validMoves);
         io.in(room.code).emit('autoActionTriggered', {
-          action: 'roll',
+          action: 'move',
           playerColor: activePlayer.color,
           playerName: activePlayer.name,
-          message: `⏱️ Time's up! Auto-rolling for ${activePlayer.name}...`
+          message: `Time's up! Auto-moving for ${activePlayer.name}...`
         });
-        handleRollDice(room, activePlayer);
-      }
-    } else if (phase === 'move') {
-      if (room.diceRolled) {
-        const validMoves = getValidMoves(room, activePlayer.color, room.diceValue);
-        if (validMoves.length > 0) {
-          const bestMove = selectBestBotMove(validMoves, room.tokens[activePlayer.color], PLAYER_CONFIG[activePlayer.color]);
-          io.in(room.code).emit('autoActionTriggered', {
-            action: 'move',
-            playerColor: activePlayer.color,
-            playerName: activePlayer.name,
-            message: `⏱️ Time's up! Auto-moving pawn for ${activePlayer.name}...`
-          });
-          handleMoveToken(room, activePlayer, bestMove.tokenIndex);
-        }
+        handleMoveToken(room, activePlayer, bestMove.tokenIndex);
       }
     }
   }, duration * 1000);
 }
 
-// ─── Bot AI & Auto Move Logic ───────────────────────────────
+// ─── Smart Bot AI ───────────────────────────────────────────
 
 function scheduleBotTurnIfNeeded(room) {
   if (!room.gameStarted || room.gameOver) return;
   const currentPlayer = room.players[room.currentPlayerIndex];
   if (!currentPlayer || !currentPlayer.isBot) return;
 
-  setTimeout(() => {
+  clearPendingTimer(room);
+  room.pendingActionTimer = setTimeout(() => {
     if (!room.gameStarted || room.gameOver) return;
     if (room.players[room.currentPlayerIndex]?.id !== currentPlayer.id) return;
     if (room.diceRolled) return;
-
     handleRollDice(room, currentPlayer);
-  }, 900);
+  }, 850);
 }
 
-function selectBestBotMove(moves, tokens, cfg) {
+function selectBestBotMove(room, playerColor, moves) {
   if (moves.length === 1) return moves[0];
+  const cfg = PLAYER_CONFIG[playerColor];
+  const tokens = room.tokens[playerColor] || [];
 
   let bestScore = -Infinity;
   let bestMove = moves[0];
 
   for (const move of moves) {
-    let score = 0;
+    let score = Math.random() * 2;
     if (move.type === 'finish') {
-      score += 100;
+      score += 120;
     } else if (move.type === 'enter') {
-      score += 50;
+      score += 65;
+      if (canCaptureAt(room, playerColor, move.targetTrackPos)) score += 70;
     } else if (move.type === 'enterHome') {
-      score += 40;
+      score += 55 + move.homePos;
     } else if (move.type === 'homeMove') {
-      score += 35 + move.homePos;
+      score += 45 + move.homePos * 3;
     } else if (move.type === 'move') {
-      if (SAFE_POSITIONS.includes(move.targetTrackPos)) score += 30;
+      if (canCaptureAt(room, playerColor, move.targetTrackPos)) score += 85;
+      if (SAFE_POSITIONS.includes(move.targetTrackPos)) score += 32;
       const dist = (move.targetTrackPos - cfg.startPos + 52) % 52;
-      score += dist * 0.5;
+      score += dist * 0.55;
+      // Slightly prefer advancing tokens already further out or escaping danger
+      const tok = tokens[move.tokenIndex];
+      if (tok && tok.state === 'active' && SAFE_POSITIONS.includes(tok.trackPos)) {
+        score -= 8;
+      }
     }
 
     if (score > bestScore) {
@@ -370,38 +374,23 @@ function selectBestBotMove(moves, tokens, cfg) {
   return bestMove;
 }
 
-// ─── Dice Roll Handler with Casino Rewards ──────────────────
+// ─── Dice & Move Handlers ───────────────────────────────────
 
 function handleRollDice(room, currentPlayer) {
+  if (!room.gameStarted || room.gameOver || room.diceRolled) return;
   clearRoomTimer(room);
+  clearPendingTimer(room);
 
   const diceValue = Math.floor(Math.random() * 6) + 1;
   room.diceValue = diceValue;
   room.diceRolled = true;
 
-  // Track stats
-  if (!room.matchStats) room.matchStats = {};
-  if (!room.matchStats[currentPlayer.color]) {
-    room.matchStats[currentPlayer.color] = { captures: 0, finished: 0, sixes: 0, coinsEarned: 0 };
-  }
+  const stats = ensureMatchStats(room, currentPlayer.color);
 
   if (diceValue === 6) {
-    room.matchStats[currentPlayer.color].sixes++;
-
-    // Reward for rolling 6
-    if (!currentPlayer.isBot && currentPlayer.persistentId) {
-      const newBal = db.addCoins(currentPlayer.persistentId, REWARD_ROLL_SIX, 'Lucky 6');
-      room.matchStats[currentPlayer.color].coinsEarned += REWARD_ROLL_SIX;
-      io.in(room.code).emit('coinAwarded', {
-        playerColor: currentPlayer.color,
-        playerName: currentPlayer.name,
-        amount: REWARD_ROLL_SIX,
-        reason: 'Lucky 6! 🎲',
-        newBalance: newBal
-      });
-    }
-
+    stats.sixes++;
     room.consecutiveSixes++;
+
     if (room.consecutiveSixes >= 3) {
       io.in(room.code).emit('diceRolled', {
         diceValue,
@@ -410,14 +399,18 @@ function handleRollDice(room, currentPlayer) {
       });
       io.in(room.code).emit('turnLost', {
         playerColor: currentPlayer.color,
-        reason: 'Three consecutive sixes! Turn lost.'
+        playerName: currentPlayer.name,
+        reason: 'Three 6s in a row — turn skipped!'
       });
-      advanceTurn(room);
-      io.in(room.code).emit('turnChanged', {
-        currentPlayerIndex: room.currentPlayerIndex,
-        currentPlayer: sanitizePlayer(room.players[room.currentPlayerIndex])
-      });
-      startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
+      room.pendingActionTimer = setTimeout(() => {
+        if (!room.gameStarted || room.gameOver) return;
+        advanceTurn(room);
+        io.in(room.code).emit('turnChanged', {
+          currentPlayerIndex: room.currentPlayerIndex,
+          currentPlayer: sanitizePlayer(room.players[room.currentPlayerIndex])
+        });
+        startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
+      }, 950);
       return;
     }
   } else {
@@ -433,8 +426,12 @@ function handleRollDice(room, currentPlayer) {
   });
 
   if (validMoves.length === 0) {
-    setTimeout(() => {
-      io.in(room.code).emit('noMoves', { playerColor: currentPlayer.color });
+    room.pendingActionTimer = setTimeout(() => {
+      if (!room.gameStarted || room.gameOver) return;
+      io.in(room.code).emit('noMoves', {
+        playerColor: currentPlayer.color,
+        playerName: currentPlayer.name
+      });
       if (diceValue !== 6) {
         advanceTurn(room);
       } else {
@@ -446,15 +443,18 @@ function handleRollDice(room, currentPlayer) {
         currentPlayer: sanitizePlayer(room.players[room.currentPlayerIndex])
       });
       startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
-    }, 1000);
+    }, 950);
   } else if (currentPlayer.isBot) {
-    setTimeout(() => {
-      const bestMove = selectBestBotMove(validMoves, room.tokens[currentPlayer.color], PLAYER_CONFIG[currentPlayer.color]);
+    room.pendingActionTimer = setTimeout(() => {
+      if (!room.gameStarted || room.gameOver) return;
+      const bestMove = selectBestBotMove(room, currentPlayer.color, validMoves);
       handleMoveToken(room, currentPlayer, bestMove.tokenIndex);
-    }, 800);
+    }, 750);
   } else if (validMoves.length === 1) {
     const sock = io.sockets.sockets.get(currentPlayer.id);
     if (sock) sock.emit('validMoves', { moves: validMoves, autoMove: true });
+    // Safety timer in case client drops before emitting auto-move
+    startTurnTimer(room, 'move', TURN_TIMEOUT_SECONDS);
   } else {
     const sock = io.sockets.sockets.get(currentPlayer.id);
     if (sock) sock.emit('validMoves', { moves: validMoves, autoMove: false });
@@ -462,79 +462,56 @@ function handleRollDice(room, currentPlayer) {
   }
 }
 
-// ─── Token Move Handler with Casino Captures & Finishes ──────
-
 function handleMoveToken(room, currentPlayer, tokenIndex) {
+  if (!room.gameStarted || room.gameOver || !room.diceRolled) return;
   clearRoomTimer(room);
+  clearPendingTimer(room);
 
   const validMoves = getValidMoves(room, currentPlayer.color, room.diceValue);
   const move = validMoves.find(m => m.tokenIndex === tokenIndex);
   if (!move) return;
 
+  const rolledValue = room.diceValue;
   const result = executeMove(room, currentPlayer.color, move);
-
-  if (!room.matchStats) room.matchStats = {};
-  if (!room.matchStats[currentPlayer.color]) {
-    room.matchStats[currentPlayer.color] = { captures: 0, finished: 0, sixes: 0, coinsEarned: 0 };
-  }
+  const stats = ensureMatchStats(room, currentPlayer.color);
 
   io.in(room.code).emit('tokenMoved', {
     playerColor: currentPlayer.color,
+    playerName: currentPlayer.name,
     move,
     tokens: room.tokens,
     captured: result.captured,
     tokenFinished: result.tokenFinished
   });
 
-  // Calculate box-hop animation delay so next turn starts only after pawn lands
-  const stepCount = move.type === 'enter' ? 1 : (room.diceValue || 1);
-  const animDelay = Math.min(950, Math.max(300, stepCount * 140));
+  // Match client box-by-box hop animation timing
+  const stepCount = move.type === 'enter' ? 1 : (rolledValue || 1);
+  const animDelay = Math.min(1100, Math.max(320, stepCount * 155 + 100));
 
-  setTimeout(() => {
-    if (!room.gameStarted) return;
+  room.pendingActionTimer = setTimeout(() => {
+    if (!room.gameStarted || room.gameOver) return;
 
-    // Handle Capture Reward
     if (result.captured) {
-      room.matchStats[currentPlayer.color].captures++;
+      stats.captures++;
+      const capturedPlayer = room.players.find(p => p.color === result.captured.color);
       io.in(room.code).emit('tokenCaptured', {
         capturedColor: result.captured.color,
+        capturedName: capturedPlayer ? capturedPlayer.name : result.captured.color,
         capturedTokenIndex: result.captured.tokenIndex,
-        byColor: currentPlayer.color
+        byColor: currentPlayer.color,
+        byName: currentPlayer.name
       });
-
-      if (!currentPlayer.isBot && currentPlayer.persistentId) {
-        const newBal = db.addCoins(currentPlayer.persistentId, REWARD_CAPTURE, 'Token Captured');
-        room.matchStats[currentPlayer.color].coinsEarned += REWARD_CAPTURE;
-        io.in(room.code).emit('coinAwarded', {
-          playerColor: currentPlayer.color,
-          playerName: currentPlayer.name,
-          amount: REWARD_CAPTURE,
-          reason: 'Bounty Capture! ⚔️',
-          newBalance: newBal
-        });
-      }
     }
 
-    // Handle Token Finished Reward
     if (result.tokenFinished) {
-      room.matchStats[currentPlayer.color].finished++;
-      if (!currentPlayer.isBot && currentPlayer.persistentId) {
-        const newBal = db.addCoins(currentPlayer.persistentId, REWARD_TOKEN_HOME, 'Token Home');
-        room.matchStats[currentPlayer.color].coinsEarned += REWARD_TOKEN_HOME;
-        io.in(room.code).emit('coinAwarded', {
-          playerColor: currentPlayer.color,
-          playerName: currentPlayer.name,
-          amount: REWARD_TOKEN_HOME,
-          reason: 'Pawn Home! 🏰',
-          newBalance: newBal
-        });
-      }
+      stats.finished++;
     }
 
-    // Handle All Finished / Game Over
     if (result.allFinished) {
-      room.winners.push(currentPlayer.color);
-      const rank = room.winners.length;
+      if (!room.winners.includes(currentPlayer.color)) {
+        room.winners.push(currentPlayer.color);
+      }
+      const rank = room.winners.indexOf(currentPlayer.color) + 1;
 
       io.in(room.code).emit('playerFinished', {
         playerColor: currentPlayer.color,
@@ -549,68 +526,47 @@ function handleMoveToken(room, currentPlayer, tokenIndex) {
         }
         room.gameOver = true;
         clearRoomTimer(room);
+        clearPendingTimer(room);
 
-        const rewardsSummary = [];
-        const placementCoins = [REWARD_FIRST_PLACE, REWARD_SECOND_PLACE, REWARD_THIRD_PLACE, 0];
-
-        room.players.forEach(p => {
-          const pRank = room.winners.indexOf(p.color) + 1 || room.players.length;
-          const placeReward = placementCoins[pRank - 1] || 0;
-          const pStats = room.matchStats[p.color] || { captures: 0, finished: 0, sixes: 0, coinsEarned: 0 };
-          const totalCoinsWon = pStats.coinsEarned + placeReward;
-
-          if (!p.isBot && p.persistentId) {
-            db.recordGameStats(p.persistentId, {
+        const summary = room.players
+          .map(p => {
+            const pRank = room.winners.indexOf(p.color) + 1 || room.players.length;
+            const pStats = room.matchStats[p.color] || { captures: 0, finished: 0, sixes: 0 };
+            return {
+              color: p.color,
+              name: p.name,
+              avatar: p.avatar || '😎',
               rank: pRank,
-              playersCount: room.players.length,
-              coinsEarned: placeReward,
               captures: pStats.captures,
               finished: pStats.finished,
-              sixes: pStats.sixes,
-              roomCode: room.code
-            });
-            const updatedProfile = db.getProfile(p.persistentId);
-            const userSock = io.sockets.sockets.get(p.id);
-            if (userSock) {
-              userSock.emit('profileUpdated', updatedProfile);
-            }
-          }
-
-          rewardsSummary.push({
-            color: p.color,
-            name: p.name,
-            avatar: p.avatar || '👑',
-            rank: pRank,
-            placeReward,
-            inGameCoins: pStats.coinsEarned,
-            totalCoinsWon,
-            captures: pStats.captures,
-            finished: pStats.finished
-          });
-        });
-
-        rewardsSummary.sort((a, b) => a.rank - b.rank);
+              sixes: pStats.sixes
+            };
+          })
+          .sort((a, b) => a.rank - b.rank);
 
         io.in(room.code).emit('gameOver', {
           winners: room.winners,
           players: sanitizePlayers(room.players),
-          rewardsSummary
+          summary
         });
         return;
       }
     }
 
-    const gotExtraTurn = (room.diceValue === 6 || result.captured !== null || result.tokenFinished) && !result.allFinished;
+    const gotExtraTurn =
+      (rolledValue === 6 || result.captured !== null || result.tokenFinished) &&
+      !result.allFinished;
 
     if (gotExtraTurn) {
       room.diceRolled = false;
       room.diceValue = null;
       let reason = 'Rolled a 6! Roll again.';
-      if (result.captured) reason = 'Captured an opponent! Bonus roll.';
-      else if (result.tokenFinished) reason = 'Reached Home! Bonus roll.';
+      if (result.captured) reason = 'Captured a piece! Bonus roll.';
+      else if (result.tokenFinished) reason = 'Piece made it home! Bonus roll.';
 
       io.in(room.code).emit('extraTurn', {
         playerColor: currentPlayer.color,
+        playerName: currentPlayer.name,
         reason
       });
       io.in(room.code).emit('turnChanged', {
@@ -629,19 +585,80 @@ function handleMoveToken(room, currentPlayer, tokenIndex) {
   }, animDelay);
 }
 
-// ─── Socket.IO Handler ─────────────────────────────────────
+// ─── Leave Room Helper ──────────────────────────────────────
+
+function handleLeaveSocket(socket) {
+  const roomCode = socket.roomCode;
+  if (!roomCode) return;
+  const room = rooms.get(roomCode);
+  socket.leave(roomCode);
+  socket.roomCode = null;
+  if (!room) return;
+
+  const playerIndex = room.players.findIndex(p => p.id === socket.id);
+  if (playerIndex === -1) return;
+  const player = room.players[playerIndex];
+
+  if (!room.gameStarted) {
+    room.players.splice(playerIndex, 1);
+    if (room.players.length === 0 || room.players.every(p => p.isBot)) {
+      clearRoomTimer(room);
+      clearPendingTimer(room);
+      rooms.delete(roomCode);
+    } else {
+      if (room.hostId === socket.id) {
+        const firstHuman = room.players.find(p => !p.isBot);
+        room.hostId = firstHuman ? firstHuman.id : room.players[0].id;
+      }
+      room.players.forEach((p, idx) => { p.color = COLOR_ORDER[idx]; });
+      io.in(roomCode).emit('playerLeft', {
+        players: sanitizePlayers(room.players),
+        leftPlayer: player.name,
+        hostId: room.hostId
+      });
+    }
+  } else {
+    player.disconnected = true;
+    io.in(roomCode).emit('playerDisconnected', {
+      playerName: player.name,
+      playerColor: player.color,
+      players: sanitizePlayers(room.players)
+    });
+
+    if (room.players[room.currentPlayerIndex]?.id === socket.id && !room.gameOver) {
+      advanceTurn(room);
+      io.in(roomCode).emit('turnChanged', {
+        currentPlayerIndex: room.currentPlayerIndex,
+        currentPlayer: sanitizePlayer(room.players[room.currentPlayerIndex])
+      });
+      startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
+    }
+
+    const allHumansGone = room.players.every(p => p.isBot || p.disconnected);
+    if (allHumansGone && !room.cleanupTimer) {
+      room.cleanupTimer = setTimeout(() => {
+        const stillAllGone = room.players.every(p => p.isBot || p.disconnected);
+        if (stillAllGone) {
+          clearRoomTimer(room);
+          clearPendingTimer(room);
+          rooms.delete(roomCode);
+        }
+      }, 5 * 60 * 1000);
+    }
+  }
+}
+
+// ─── Socket.IO Handlers ─────────────────────────────────────
 
 io.on('connection', (socket) => {
 
-  // Create Room
   socket.on('createRoom', ({ playerName, persistentId, avatar }) => {
-    const name = (playerName || 'Player 1').trim().slice(0, 15);
-    const roomCode = generateRoomCode();
-    const pid = persistentId || `usr_${Date.now()}`;
-    const userAvatar = avatar || '👑';
+    if (socket.roomCode) handleLeaveSocket(socket);
 
-    const profile = db.getProfile(pid, name);
-    if (avatar) db.updateProfile(pid, { avatar });
+    const name = (playerName || 'Player 1').trim().slice(0, 15) || 'Player 1';
+    const roomCode = generateRoomCode();
+    const pid = persistentId || `usr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const userAvatar = avatar || '😎';
 
     const room = {
       code: roomCode,
@@ -651,11 +668,9 @@ io.on('connection', (socket) => {
         persistentId: pid,
         name,
         color: 'red',
-        avatar: profile.avatar || userAvatar,
+        avatar: userAvatar,
         isBot: false,
-        disconnected: false,
-        inVoice: false,
-        isMuted: false
+        disconnected: false
       }],
       tokens: {},
       currentPlayerIndex: 0,
@@ -667,8 +682,9 @@ io.on('connection', (socket) => {
       winners: [],
       turnTimer: null,
       turnTimerPhase: null,
-      matchStats: {},
-      voiceUsers: new Map()
+      pendingActionTimer: null,
+      cleanupTimer: null,
+      matchStats: {}
     };
 
     rooms.set(roomCode, room);
@@ -679,35 +695,40 @@ io.on('connection', (socket) => {
     socket.emit('roomCreated', {
       roomCode,
       playerId: socket.id,
-      players: sanitizePlayers(room.players),
-      profile
+      hostId: room.hostId,
+      players: sanitizePlayers(room.players)
     });
   });
 
-  // Join Room (with reconnection support)
   socket.on('joinRoom', ({ roomCode, playerName, persistentId, avatar }) => {
-    const code = (roomCode || '').toUpperCase().trim();
+    const code = (roomCode || '').trim();
     const room = rooms.get(code);
 
     if (!room) {
-      socket.emit('error', { message: 'Room not found. Check the code and try again.' });
+      socket.emit('error', { message: 'Room not found. Double-check the 3-digit code.' });
       return;
     }
 
-    const name = (playerName || `Player ${room.players.length + 1}`).trim().slice(0, 15);
-    const pid = persistentId || `usr_${Date.now()}`;
+    const name = (playerName || `Player ${room.players.length + 1}`).trim().slice(0, 15) || `Player ${room.players.length + 1}`;
+    const pid = persistentId || `usr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
-    // ─── RECONNECTION: Check if this player was previously in the room ───
+    // Reconnection check
     const existingPlayer = room.players.find(p =>
       !p.isBot && p.disconnected && (
         (p.persistentId && p.persistentId === pid) ||
-        (p.name.toLowerCase() === name.toLowerCase())
+        p.name.toLowerCase() === name.toLowerCase()
       )
     );
 
     if (existingPlayer) {
-      // Reconnect! Restore this player's seat
-      const oldSocketId = existingPlayer.id;
+      if (room.cleanupTimer) {
+        clearTimeout(room.cleanupTimer);
+        room.cleanupTimer = null;
+      }
+
+      if (room.hostId === existingPlayer.id) {
+        room.hostId = socket.id;
+      }
       existingPlayer.id = socket.id;
       existingPlayer.persistentId = pid;
       existingPlayer.disconnected = false;
@@ -718,14 +739,11 @@ io.on('connection', (socket) => {
       socket.roomCode = code;
       socket.persistentId = pid;
 
-      const profile = db.getProfile(pid, name);
-
-      // Send full game state to reconnected player
       socket.emit('roomJoined', {
         roomCode: code,
         playerId: socket.id,
+        hostId: room.hostId,
         players: sanitizePlayers(room.players),
-        profile,
         reconnected: true
       });
 
@@ -734,6 +752,8 @@ io.on('connection', (socket) => {
           players: sanitizePlayers(room.players),
           tokens: room.tokens,
           currentPlayerIndex: room.currentPlayerIndex,
+          diceValue: room.diceValue,
+          diceRolled: room.diceRolled,
           reconnected: true
         });
       }
@@ -744,22 +764,18 @@ io.on('connection', (socket) => {
         players: sanitizePlayers(room.players)
       });
 
-      console.log(`🔄 Player "${name}" reconnected to room ${code} as ${existingPlayer.color}`);
-
-      // If it's now the reconnected player's turn, restart the timer
       if (room.gameStarted && !room.gameOver && room.players[room.currentPlayerIndex]?.id === socket.id) {
-        startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
+        startTurnTimer(room, room.diceRolled ? 'move' : 'roll', TURN_TIMEOUT_SECONDS);
       }
       return;
     }
 
-    // ─── Normal join (not reconnection) ───
     if (room.gameStarted) {
-      socket.emit('error', { message: 'Game already in progress. If you were disconnected, use the same name to reconnect.' });
+      socket.emit('error', { message: 'Game already started. Use your previous name to rejoin.' });
       return;
     }
     if (room.players.length >= 4) {
-      socket.emit('error', { message: 'Room is full (max 4 players).' });
+      socket.emit('error', { message: 'This room is full (4/4 players).' });
       return;
     }
     if (room.players.some(p => p.id === socket.id)) {
@@ -768,22 +784,16 @@ io.on('connection', (socket) => {
     }
 
     const color = COLOR_ORDER[room.players.length];
-    const profile = db.getProfile(pid, name);
-    if (avatar) db.updateProfile(pid, { avatar });
-
-    const newPlayer = {
+    room.players.push({
       id: socket.id,
       persistentId: pid,
       name,
       color,
-      avatar: profile.avatar || avatar || '👑',
+      avatar: avatar || '😎',
       isBot: false,
-      disconnected: false,
-      inVoice: false,
-      isMuted: false
-    };
+      disconnected: false
+    });
 
-    room.players.push(newPlayer);
     socket.join(code);
     socket.roomCode = code;
     socket.persistentId = pid;
@@ -791,39 +801,32 @@ io.on('connection', (socket) => {
     socket.emit('roomJoined', {
       roomCode: code,
       playerId: socket.id,
-      players: sanitizePlayers(room.players),
-      profile
+      hostId: room.hostId,
+      players: sanitizePlayers(room.players)
     });
     io.in(code).emit('playerJoined', { players: sanitizePlayers(room.players) });
   });
 
-  // Add Bot
   socket.on('addBot', () => {
     const room = rooms.get(socket.roomCode);
     if (!room || room.hostId !== socket.id || room.gameStarted || room.players.length >= 4) return;
 
     const botNumber = room.players.filter(p => p.isBot).length + 1;
     const color = COLOR_ORDER[room.players.length];
-    const botId = `bot_${Date.now()}_${botNumber}`;
-    const botAvatars = ['🤖', '🎲', '🎰', '🃏'];
-    const botNames = ['Casino Bot Alpha', 'VIP Dealer Bot', 'Lucky Bot 777', 'High Roller AI'];
 
     room.players.push({
-      id: botId,
+      id: `bot_${Date.now()}_${botNumber}`,
       persistentId: null,
-      name: botNames[botNumber - 1] || `Bot ${botNumber}`,
-      avatar: botAvatars[botNumber - 1] || '🤖',
+      name: BOT_NAMES[botNumber - 1] || `Bot ${botNumber}`,
+      avatar: BOT_AVATARS[botNumber - 1] || '🤖',
       color,
       isBot: true,
-      disconnected: false,
-      inVoice: false,
-      isMuted: false
+      disconnected: false
     });
 
     io.in(room.code).emit('playerJoined', { players: sanitizePlayers(room.players) });
   });
 
-  // Remove Bot
   socket.on('removeBot', () => {
     const room = rooms.get(socket.roomCode);
     if (!room || room.hostId !== socket.id || room.gameStarted) return;
@@ -836,7 +839,6 @@ io.on('connection', (socket) => {
     }
   });
 
-  // Start Game
   socket.on('startGame', () => {
     const room = rooms.get(socket.roomCode);
     if (!room || room.hostId !== socket.id) {
@@ -844,7 +846,7 @@ io.on('connection', (socket) => {
       return;
     }
     if (room.players.length < 2) {
-      socket.emit('error', { message: 'Need at least 2 players (or add Bots) to start.' });
+      socket.emit('error', { message: 'Need at least 2 players (or add a bot) to start.' });
       return;
     }
 
@@ -854,12 +856,11 @@ io.on('connection', (socket) => {
     room.gameOver = false;
     room.currentPlayerIndex = 0;
     room.diceRolled = false;
+    room.diceValue = null;
+    room.consecutiveSixes = 0;
     room.winners = [];
     room.matchStats = {};
-
-    activeColors.forEach(c => {
-      room.matchStats[c] = { captures: 0, finished: 0, sixes: 0, coinsEarned: 0 };
-    });
+    activeColors.forEach(c => { room.matchStats[c] = { captures: 0, finished: 0, sixes: 0 }; });
 
     io.in(socket.roomCode).emit('gameStarted', {
       players: sanitizePlayers(room.players),
@@ -870,221 +871,58 @@ io.on('connection', (socket) => {
     startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
   });
 
-  // Roll Dice
   socket.on('rollDice', () => {
     const room = rooms.get(socket.roomCode);
     if (!room || !room.gameStarted || room.gameOver) return;
 
     const currentPlayer = room.players[room.currentPlayerIndex];
-    if (currentPlayer.id !== socket.id) {
+    if (!currentPlayer || currentPlayer.id !== socket.id) {
       socket.emit('error', { message: 'Not your turn!' });
       return;
     }
-    if (room.diceRolled) {
-      socket.emit('error', { message: 'You already rolled. Choose a pawn to move.' });
-      return;
-    }
+    if (room.diceRolled) return;
 
     handleRollDice(room, currentPlayer);
   });
 
-  // Move Token
   socket.on('moveToken', ({ tokenIndex }) => {
     const room = rooms.get(socket.roomCode);
     if (!room || !room.gameStarted || room.gameOver) return;
 
     const currentPlayer = room.players[room.currentPlayerIndex];
-    if (currentPlayer.id !== socket.id) return;
+    if (!currentPlayer || currentPlayer.id !== socket.id) return;
     if (!room.diceRolled) return;
 
     handleMoveToken(room, currentPlayer, tokenIndex);
   });
 
-  // Chat Message
   socket.on('chatMessage', ({ message }) => {
     const room = rooms.get(socket.roomCode);
     if (!room) return;
     const player = room.players.find(p => p.id === socket.id);
     if (!player) return;
+    const text = String(message || '').trim().slice(0, 200);
+    if (!text) return;
 
     io.in(socket.roomCode).emit('chatMessage', {
       playerName: player.name,
       playerColor: player.color,
-      avatar: player.avatar || '👑',
-      message: (message || '').slice(0, 200)
+      avatar: player.avatar || '😎',
+      message: text
     });
   });
 
-  // ─── WebRTC Voice Chat Signaling ──────────────────────────
-
-  socket.on('voiceJoin', () => {
-    const room = rooms.get(socket.roomCode);
-    if (!room) return;
-
-    const player = room.players.find(p => p.id === socket.id);
-    if (!player) return;
-
-    player.inVoice = true;
-
-    const currentVoicePeers = Array.from(room.voiceUsers.entries()).map(([peerSocketId, data]) => ({
-      socketId: peerSocketId,
-      name: data.name,
-      color: data.color,
-      avatar: data.avatar,
-      isMuted: data.isMuted
-    }));
-
-    room.voiceUsers.set(socket.id, {
-      name: player.name,
-      color: player.color,
-      avatar: player.avatar,
-      isMuted: false
-    });
-
-    // Send the joining player the existing voice users list
-    socket.emit('voicePeersList', { peers: currentVoicePeers });
-
-    // Notify all other voice peers that a new player joined voice
-    socket.to(room.code).emit('voiceUserJoined', {
-      socketId: socket.id,
-      name: player.name,
-      color: player.color,
-      avatar: player.avatar,
-      isMuted: false
-    });
-
-    io.in(room.code).emit('voiceRosterUpdate', {
-      voiceUsers: Array.from(room.voiceUsers.entries()).map(([sid, d]) => ({ socketId: sid, ...d }))
-    });
-  });
-
-  socket.on('voiceLeave', () => {
-    const room = rooms.get(socket.roomCode);
-    if (!room) return;
-
-    const player = room.players.find(p => p.id === socket.id);
-    if (player) player.inVoice = false;
-
-    if (room.voiceUsers.has(socket.id)) {
-      room.voiceUsers.delete(socket.id);
-      socket.to(room.code).emit('voiceUserLeft', { socketId: socket.id });
-      io.in(room.code).emit('voiceRosterUpdate', {
-        voiceUsers: Array.from(room.voiceUsers.entries()).map(([sid, d]) => ({ socketId: sid, ...d }))
-      });
-    }
-  });
-
-  socket.on('voiceSignal', ({ targetId, signal }) => {
-    if (!targetId || !signal) return;
-    io.to(targetId).emit('voiceSignal', {
-      senderId: socket.id,
-      signal
-    });
-  });
-
-  socket.on('voiceMute', ({ isMuted }) => {
-    const room = rooms.get(socket.roomCode);
-    if (!room) return;
-
-    const player = room.players.find(p => p.id === socket.id);
-    if (player) player.isMuted = !!isMuted;
-
-    if (room.voiceUsers.has(socket.id)) {
-      room.voiceUsers.get(socket.id).isMuted = !!isMuted;
-      socket.to(room.code).emit('voiceMuteState', {
-        socketId: socket.id,
-        isMuted: !!isMuted
-      });
-    }
-  });
-
-  socket.on('voiceSpeaking', ({ isSpeaking }) => {
-    const room = rooms.get(socket.roomCode);
-    if (!room) return;
-
-    socket.to(room.code).emit('voiceSpeakingState', {
-      socketId: socket.id,
-      isSpeaking: !!isSpeaking
-    });
-  });
-
-  // Disconnect
-  socket.on('disconnect', () => {
-    const roomCode = socket.roomCode;
-    if (!roomCode) return;
-    const room = rooms.get(roomCode);
-    if (!room) return;
-
-    // Clean up voice if user was active
-    if (room.voiceUsers && room.voiceUsers.has(socket.id)) {
-      room.voiceUsers.delete(socket.id);
-      socket.to(roomCode).emit('voiceUserLeft', { socketId: socket.id });
-    }
-
-    const playerIndex = room.players.findIndex(p => p.id === socket.id);
-    if (playerIndex === -1) return;
-    const player = room.players[playerIndex];
-
-    if (!room.gameStarted) {
-      room.players.splice(playerIndex, 1);
-      if (room.players.length === 0 || room.players.every(p => p.isBot)) {
-        clearRoomTimer(room);
-        rooms.delete(roomCode);
-      } else {
-        if (room.hostId === socket.id) {
-          const firstHuman = room.players.find(p => !p.isBot);
-          room.hostId = firstHuman ? firstHuman.id : room.players[0].id;
-        }
-        room.players.forEach((p, idx) => { p.color = COLOR_ORDER[idx]; });
-        io.in(roomCode).emit('playerLeft', {
-          players: sanitizePlayers(room.players),
-          leftPlayer: player.name
-        });
-      }
-    } else {
-      // Game in progress: mark disconnected but KEEP their seat for reconnection
-      player.disconnected = true;
-      io.in(roomCode).emit('playerDisconnected', {
-        playerName: player.name,
-        playerColor: player.color,
-        players: sanitizePlayers(room.players)
-      });
-
-      // If it was their turn, skip to next
-      if (room.players[room.currentPlayerIndex]?.id === socket.id) {
-        advanceTurn(room);
-        io.in(roomCode).emit('turnChanged', {
-          currentPlayerIndex: room.currentPlayerIndex,
-          currentPlayer: sanitizePlayer(room.players[room.currentPlayerIndex])
-        });
-        startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
-      }
-
-      // Only delete room if ALL humans are gone permanently (no one can reconnect after 5 min)
-      // But keep room alive for reconnection for now
-      const allHumansGone = room.players.every(p => p.isBot || p.disconnected);
-      if (allHumansGone) {
-        // Set a delayed cleanup — give 5 minutes for someone to reconnect
-        if (!room.cleanupTimer) {
-          room.cleanupTimer = setTimeout(() => {
-            const stillAllGone = room.players.every(p => p.isBot || p.disconnected);
-            if (stillAllGone) {
-              clearRoomTimer(room);
-              rooms.delete(roomCode);
-              console.log(`🗑️ Room ${roomCode} cleaned up after all players left.`);
-            }
-          }, 5 * 60 * 1000); // 5 minutes
-        }
-      }
-    }
-  });
+  socket.on('leaveRoom', () => handleLeaveSocket(socket));
+  socket.on('disconnect', () => handleLeaveSocket(socket));
 });
 
 // ─── Health check ───────────────────────────────────────────
-app.get('/health', (req, res) => res.json({ status: 'ok', time: new Date() }));
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok', rooms: rooms.size, time: new Date() });
+});
 
 // ─── Start Server ───────────────────────────────────────────
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
-  console.log(`🎲 Casino Ludo server running at http://localhost:${PORT}`);
+  console.log(`🎲 Ludo server running at http://localhost:${PORT}`);
 });

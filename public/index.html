@@ -2,412 +2,275 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Ludo Royale – Monte Carlo VIP Casino Club</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Ludo Friends — Play Online</title>
+  <meta name="description" content="Play fast, fun multiplayer Ludo online with 2–4 friends. Share a room link on WhatsApp and start playing in seconds!">
+  <meta property="og:title" content="Ludo Friends — Play Online">
+  <meta property="og:description" content="Tap to join my Ludo room and play right in your browser!">
+  <meta name="theme-color" content="#f4f7fb">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800;900&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👑</text></svg>">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect x='8' y='8' width='84' height='84' rx='22' fill='%234f46e5'/><circle cx='33' cy='33' r='11' fill='%23ef4444'/><circle cx='67' cy='33' r='11' fill='%2322c55e'/><circle cx='67' cy='67' r='11' fill='%23f59e0b'/><circle cx='33' cy='67' r='11' fill='%233b82f6'/></svg>">
 </head>
-<body class="casino-theme">
+<body>
 
-<!-- Ambient Luxury Felt & Gold Particles Background -->
-<div class="felt-overlay"></div>
-<div class="card-suits-bg"></div>
+<div class="bg-decoration" aria-hidden="true">
+  <span class="bg-blob blob-1"></span>
+  <span class="bg-blob blob-2"></span>
+  <span class="bg-blob blob-3"></span>
+</div>
 
-<!-- Top Casino VIP Marquee Header -->
+<!-- ───── Top Header ───── -->
 <header class="top-nav">
-  <div class="logo">
-    <div class="logo-badge">
-      <span class="logo-crown">👑</span>
-    </div>
-    <div class="logo-titles">
-      <span class="logo-text">LUDO ROYALE</span>
-      <span class="logo-sub">MONTE CARLO VIP CLUB</span>
-    </div>
-  </div>
+  <button class="brand" onclick="confirmLeaveToHome()" type="button" title="Ludo Friends">
+    <span class="brand-mark" aria-hidden="true">
+      <i class="bm-r"></i><i class="bm-g"></i><i class="bm-b"></i><i class="bm-y"></i>
+    </span>
+    <span class="brand-name">Ludo</span>
+  </button>
 
-  <div class="nav-right">
-    <!-- VIP Chip Counter -->
-    <div class="chips-pill" onclick="openProfileModal()" title="View VIP Profile & History">
-      <span class="chip-icon">🪙</span>
-      <span id="navCoinBalance" class="chip-amount">1,000</span>
-      <span class="chip-add-btn" title="Collect Free Chips">+</span>
-    </div>
+  <div class="nav-actions">
+    <span id="connectionPill" class="conn-pill connecting" title="Server status">
+      <span class="conn-dot"></span>
+      <span id="connectionLabel">Connecting</span>
+    </span>
 
-    <!-- Voice Chat Quick Status -->
-    <button id="voiceQuickBtn" class="gaming-icon-btn voice-btn" title="Toggle Voice Chat" onclick="toggleVoiceChat()">
-      <span id="voiceQuickIcon" class="btn-icon">🎙️</span>
-      <span id="voiceQuickLabel" class="voice-label">Voice Off</span>
-    </button>
-
-    <!-- Player Profile Button -->
-    <button class="profile-nav-btn" onclick="openProfileModal()" title="View VIP Profile & Match History">
-      <span id="navPlayerAvatar" class="avatar-icon">👑</span>
-      <span id="navPlayerName" class="nav-name">Player 1</span>
-    </button>
-
-    <!-- Sound Toggle -->
-    <button id="soundToggleBtn" class="gaming-icon-btn" title="Toggle Sound" onclick="toggleSound()">
-      <span class="btn-icon">🔊</span>
+    <button id="soundToggleBtn" class="icon-btn" type="button" title="Toggle sound" onclick="toggleSound()">
+      <span id="soundIcon">🔊</span>
     </button>
   </div>
 </header>
 
-<!-- Floating Coin Popups Container -->
-<div id="floatingCoinsContainer" class="floating-coins-container"></div>
+<!-- ───── Toast Notifications ───── -->
+<div id="toastBanner" class="toast-banner" role="status" aria-live="polite"></div>
 
 <!-- ───── Landing Screen ───── -->
-<div id="landing" class="screen active">
-  <div class="landing-container">
-    
-    <div class="hero-casino-banner">
-      <div class="hero-chips-stack">
-        <span class="floating-chip chip-red">♦</span>
-        <span class="floating-chip chip-gold">👑</span>
-        <span class="floating-chip chip-green">♠</span>
+<main id="landing" class="screen active">
+  <div class="landing-wrap">
+    <section class="hero">
+      <div class="hero-dice-row" aria-hidden="true">
+        <span class="hero-dot d-red"></span>
+        <span class="hero-dot d-green"></span>
+        <span class="hero-dot d-yellow"></span>
+        <span class="hero-dot d-blue"></span>
       </div>
-      <h1 class="casino-title">LUDO ROYALE</h1>
-      <p class="casino-subtitle">HIGH ROLLER MULTIPLAYER CASINO TABLE · 2–4 PLAYERS</p>
-    </div>
+      <h1 class="hero-title">Ludo Friends</h1>
+      <p class="hero-sub">Simple, fast multiplayer Ludo for 2–4 players.</p>
+    </section>
 
-    <!-- VIP Welcome & Balance Card -->
-    <div class="vip-status-card">
-      <div class="vip-card-left">
-        <div class="vip-avatar-badge" id="landingAvatarBadge">👑</div>
-        <div class="vip-info">
-          <div class="vip-tier-tag" id="landingVipTier">🥉 Bronze Bettor</div>
-          <div class="vip-username" id="landingUsernameDisplay">Player 1</div>
-        </div>
-      </div>
-      <div class="vip-card-right">
-        <div class="vip-chips-badge">
-          <span class="chip-coin">🪙</span>
-          <span id="landingChipsCount">1,000</span> Chips
-        </div>
-        <button id="btnClaimBonus" class="btn btn-claim-bonus" onclick="claimHourlyBonus()">
-          🎁 Free 250 Chips
-        </button>
-      </div>
-    </div>
-
-    <!-- Main Game Menu Card -->
-    <div class="game-card casino-card">
-      <div class="card-gold-trim"></div>
-      
-      <!-- Avatar Selection Row -->
-      <div class="avatar-selector-group">
-        <label class="casino-label">CHOOSE YOUR CASINO AVATAR</label>
-        <div class="avatar-options" id="avatarOptions">
-          <button class="avatar-opt active" data-avatar="👑" onclick="selectAvatar('👑')">👑</button>
-          <button class="avatar-opt" data-avatar="💎" onclick="selectAvatar('💎')">💎</button>
-          <button class="avatar-opt" data-avatar="🎲" onclick="selectAvatar('🎲')">🎲</button>
-          <button class="avatar-opt" data-avatar="🃏" onclick="selectAvatar('🃏')">🃏</button>
-          <button class="avatar-opt" data-avatar="🦁" onclick="selectAvatar('🦁')">🦁</button>
-          <button class="avatar-opt" data-avatar="🎩" onclick="selectAvatar('🎩')">🎩</button>
-          <button class="avatar-opt" data-avatar="💰" onclick="selectAvatar('💰')">💰</button>
-          <button class="avatar-opt" data-avatar="🪙" onclick="selectAvatar('🪙')">🪙</button>
+    <section class="card landing-card">
+      <!-- Avatar Picker -->
+      <div class="field-group">
+        <label class="field-label">Pick an avatar</label>
+        <div class="avatar-grid" id="avatarOptions">
+          <button type="button" class="avatar-opt active" data-avatar="😎" onclick="selectAvatar('😎')">😎</button>
+          <button type="button" class="avatar-opt" data-avatar="🦁" onclick="selectAvatar('🦁')">🦁</button>
+          <button type="button" class="avatar-opt" data-avatar="🐼" onclick="selectAvatar('🐼')">🐼</button>
+          <button type="button" class="avatar-opt" data-avatar="🦊" onclick="selectAvatar('🦊')">🦊</button>
+          <button type="button" class="avatar-opt" data-avatar="🐸" onclick="selectAvatar('🐸')">🐸</button>
+          <button type="button" class="avatar-opt" data-avatar="🚀" onclick="selectAvatar('🚀')">🚀</button>
+          <button type="button" class="avatar-opt" data-avatar="⭐" onclick="selectAvatar('⭐')">⭐</button>
+          <button type="button" class="avatar-opt" data-avatar="🎯" onclick="selectAvatar('🎯')">🎯</button>
         </div>
       </div>
 
-      <div class="input-group">
-        <label for="playerName" class="casino-label">VIP NICKNAME</label>
-        <div class="input-with-icon">
-          <span class="input-icon">👤</span>
-          <input type="text" id="playerName" placeholder="Enter your VIP name" maxlength="15" autocomplete="off" value="High Roller">
-        </div>
+      <!-- Name Input -->
+      <div class="field-group">
+        <label for="playerName" class="field-label">Your name</label>
+        <input type="text" id="playerName" class="text-input" placeholder="Enter your name" maxlength="15" autocomplete="nickname">
       </div>
 
-      <button id="btnCreate" class="btn btn-gold btn-block btn-lg" onclick="createRoom()">
-        <span class="btn-shine"></span>
-        <span class="btn-content">👑 CREATE PRIVATE TABLE</span>
+      <!-- Create Room CTA -->
+      <button id="btnCreate" type="button" class="btn btn-primary btn-lg btn-block" onclick="createRoom()">
+        🎲 Create New Room
       </button>
 
-      <div class="casino-divider"><span>OR ENTER EXISTING TABLE</span></div>
+      <div class="divider"><span>or join a friend</span></div>
 
-      <div class="input-group">
-        <label for="roomCodeInput" class="casino-label">3-DIGIT TABLE CODE</label>
-        <div class="input-with-icon">
-          <span class="input-icon">🔑</span>
-          <input type="text" id="roomCodeInput" placeholder="e.g. 777" maxlength="3" autocomplete="off" style="text-transform:uppercase">
-        </div>
-      </div>
-
-      <button id="btnJoin" class="btn btn-emerald btn-block" onclick="joinRoom()">
-        <span class="btn-content">🎲 JOIN TABLE</span>
-      </button>
-
-      <div class="landing-footer-actions">
-        <button class="btn-text-gold" onclick="openProfileModal()">
-          📜 View Career Stats & Match History
+      <!-- Inline Room Code Join -->
+      <div class="join-row" id="joinRow">
+        <input type="tel" id="roomCodeInput" class="text-input code-input" placeholder="Code (e.g. 427)" maxlength="3" inputmode="numeric" autocomplete="off" onkeydown="if(event.key==='Enter')joinRoom()">
+        <button id="btnJoin" type="button" class="btn btn-dark" onclick="joinRoom()">
+          Join
         </button>
       </div>
-    </div>
 
-    <p id="landingError" class="error-msg"></p>
+      <p id="landingError" class="error-msg" role="alert"></p>
+    </section>
 
-    <div class="feature-tags">
-      <span class="tag">🎙️ Real-time Voice Chat</span>
-      <span class="tag">🪙 Coin Bounties & Wins</span>
-      <span class="tag">⚡ 10s Auto-Roll</span>
-      <span class="tag">🤖 Smart VIP Bots</span>
+    <div class="feature-pills">
+      <span class="pill">⏱ 10s Turn Timer</span>
+      <span class="pill">👥 2–4 Players</span>
+      <span class="pill">💬 WhatsApp Invite</span>
+      <span class="pill">🤖 Play vs Bots</span>
     </div>
   </div>
-</div>
+</main>
 
 <!-- ───── Lobby Screen ───── -->
-<div id="lobby" class="screen">
-  <div class="lobby-container">
-    <div class="lobby-header">
-      <div class="casino-badge">CASINO PRIVATE SALON</div>
-      <h2>TABLE CODE: <span id="lobbyRoomCode" class="room-code-badge"></span></h2>
-      <p class="lobby-hint">Share this code or invite link with fellow players!</p>
-      
-      <div class="share-row">
-        <button id="btnCopyLink" class="btn btn-gold btn-sm" onclick="copyInviteLink()">
-          <span class="btn-content">📋 Copy Invite Link</span>
+<main id="lobby" class="screen">
+  <div class="lobby-wrap">
+    <section class="card lobby-code-card">
+      <span class="field-label">Room Code</span>
+      <div class="lobby-code-display">
+        <span id="lobbyRoomCode" class="lobby-code">---</span>
+        <button type="button" id="btnCopyCode" class="icon-btn subtle" onclick="copyRoomCode()" title="Copy code">📋</button>
+      </div>
+      <p class="muted-text">Share this code or invite friends directly</p>
+
+      <div class="share-actions">
+        <button type="button" class="btn btn-whatsapp btn-block" onclick="shareToWhatsApp()">
+          <svg class="wa-icon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+            <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2zm5.79 14.08c-.24.68-1.42 1.3-1.95 1.37-.5.07-1.13.1-1.82-.12-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.17-4.94-4.37-.14-.2-1.18-1.57-1.18-3 0-1.42.75-2.12 1.01-2.41.27-.29.58-.36.77-.36.19 0 .39 0 .56.01.18.01.42-.07.66.5.24.58.82 2 .89 2.15.07.14.12.31.02.5-.1.2-.15.32-.29.49-.15.17-.31.38-.44.51-.15.14-.3.3-.13.59.17.29.76 1.25 1.63 2.03 1.12 1 2.07 1.31 2.36 1.46.29.14.46.12.63-.07.17-.2.73-.85.92-1.14.2-.29.39-.24.66-.14.27.1 1.7.8 1.99.95.29.14.48.22.56.34.07.12.07.7-.17 1.38z"/>
+          </svg>
+          Share on WhatsApp
+        </button>
+        <button type="button" id="btnCopyLink" class="btn btn-soft" onclick="copyInviteLink()">
+          Copy Link
         </button>
       </div>
-    </div>
+    </section>
 
-    <div class="game-card casino-card lobby-card">
-      <div class="lobby-card-header">
-        <span class="card-title">PLAYERS AT TABLE</span>
-        <span class="player-counter"><span id="playerCount">1</span> / 4</span>
+    <section class="card lobby-players-card">
+      <div class="card-head">
+        <h2>Players</h2>
+        <span class="count-badge"><span id="playerCount">1</span> / 4</span>
       </div>
-      
-      <div id="playerList" class="player-list"></div>
 
-      <!-- Host Controls -->
+      <div id="playerList" class="lobby-player-list"></div>
+
       <div id="hostControls" class="host-controls" style="display:none">
-        <div class="bot-actions">
-          <button id="btnAddBot" class="btn btn-outline-gold btn-sm" onclick="addBot()">🤖 Add VIP Bot</button>
-          <button id="btnRemoveBot" class="btn btn-outline-gold btn-sm" onclick="removeBot()">➖ Remove Bot</button>
+        <div class="bot-row">
+          <button id="btnAddBot" type="button" class="btn btn-soft btn-sm" onclick="addBot()">+ Add Bot</button>
+          <button id="btnRemoveBot" type="button" class="btn btn-soft btn-sm" onclick="removeBot()">− Remove Bot</button>
         </div>
-
-        <button id="btnStart" class="btn btn-gold btn-block btn-lg" onclick="startGame()">
-          <span class="btn-shine"></span>
-          <span class="btn-content">🚀 DEAL THE DICE (START)</span>
+        <button id="btnStart" type="button" class="btn btn-primary btn-lg btn-block" onclick="startGame()">
+          Start Game
         </button>
       </div>
 
-      <p class="lobby-hint pulse-text" id="waitingMsg">Waiting for the table host to begin...</p>
-    </div>
+      <p id="waitingMsg" class="waiting-text">Waiting for the host to start the game...</p>
+    </section>
+
+    <button type="button" class="link-btn" onclick="leaveRoomToHome()">← Leave Room</button>
   </div>
-</div>
+</main>
 
 <!-- ───── Game Screen ───── -->
-<div id="game" class="screen">
-  <div class="game-layout">
-    
-    <!-- Top Header Bar with Room Tag & Turn Banner -->
-    <div class="game-header-bar">
-      <div class="room-tag">
-        <span class="room-dot"></span> Table: <strong id="gameRoomCode">-----</strong>
-      </div>
-      <div id="turnBanner" class="turn-banner">
-        <span id="turnText">Dealing the dice...</span>
-      </div>
-      <div class="table-voice-toggle">
-        <button id="inGameVoiceBtn" class="btn-voice-toggle" onclick="toggleVoiceChat()">
-          <span id="inGameVoiceIcon">🎙️</span>
-          <span id="inGameVoiceText">Join Voice</span>
+<main id="game" class="screen">
+  <div class="game-shell">
+
+    <!-- Compact Game Header -->
+    <div class="game-topbar">
+      <div class="game-topbar-left">
+        <span class="room-chip">Room <strong id="gameRoomCode">---</strong></span>
+        <button type="button" class="mini-icon-btn wa-mini" onclick="shareToWhatsApp()" title="Share on WhatsApp">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+            <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2zm5.79 14.08c-.24.68-1.42 1.3-1.95 1.37-.5.07-1.13.1-1.82-.12-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.17-4.94-4.37-.14-.2-1.18-1.57-1.18-3 0-1.42.75-2.12 1.01-2.41.27-.29.58-.36.77-.36.19 0 .39 0 .56.01.18.01.42-.07.66.5.24.58.82 2 .89 2.15.07.14.12.31.02.5-.1.2-.15.32-.29.49-.15.17-.31.38-.44.51-.15.14-.3.3-.13.59.17.29.76 1.25 1.63 2.03 1.12 1 2.07 1.31 2.36 1.46.29.14.46.12.63-.07.17-.2.73-.85.92-1.14.2-.29.39-.24.66-.14.27.1 1.7.8 1.99.95.29.14.48.22.56.34.07.12.07.7-.17 1.38z"/>
+          </svg>
         </button>
+      </div>
+
+      <div id="turnBanner" class="turn-pill">
+        <span id="turnDot" class="turn-dot"></span>
+        <span id="turnText">Starting...</span>
+      </div>
+
+      <div class="game-topbar-right">
+        <span id="timerSeconds" class="timer-pill">10s</span>
       </div>
     </div>
 
-    <!-- Voice Chat Live Status Bar -->
-    <div id="voiceStatusBar" class="voice-status-bar" style="display:none">
-      <div class="voice-status-left">
-        <span class="voice-live-dot"></span>
-        <span class="voice-status-title">VOICE ACTIVE</span>
-      </div>
-      <div id="voicePeersRoster" class="voice-peers-roster">
-        <!-- Live speaking indicators populated here -->
-      </div>
-      <div class="voice-controls-right">
-        <button id="btnMuteMic" class="btn-voice-ctrl" onclick="toggleMicMute()" title="Mute/Unmute Mic">
-          <span id="muteMicIcon">🎤</span> <span id="muteMicLabel">Mute</span>
-        </button>
-        <button class="btn-voice-ctrl danger" onclick="leaveVoiceChat()" title="Disconnect Voice">
-          ✕ Leave
-        </button>
-      </div>
-    </div>
+    <!-- Board + Side Controls -->
+    <div class="game-grid">
 
-    <!-- 10-Second Synchronized Time Bar -->
-    <div class="turn-timer-container" id="turnTimerContainer">
-      <div class="timer-info-row">
-        <span class="timer-label" id="timerLabel">⏱️ TURN TIMER</span>
-        <span class="timer-seconds" id="timerSeconds">10s</span>
-      </div>
-      <div class="time-bar-track">
-        <div class="time-bar-fill" id="timeBarFill"></div>
-      </div>
-    </div>
-
-    <!-- Main Game Arena -->
-    <div class="game-main-content">
-      
-      <!-- Board Canvas Container with Mahogany Frame -->
-      <div class="board-outer-frame">
-        <div class="board-mahogany-trim">
-          <div class="board-wrapper">
-            <canvas id="boardCanvas"></canvas>
-          </div>
+      <!-- Square Ludo Board -->
+      <div class="board-stage">
+        <div class="board-frame">
+          <canvas id="boardCanvas"></canvas>
         </div>
       </div>
 
-      <!-- Gaming Side Control Panel -->
-      <div class="game-sidebar">
-        
-        <!-- Interactive 3D Casino Dice Arena -->
-        <div class="game-card casino-card dice-card">
-          <div class="dice-card-top">
-            <div class="dice-arena-title">HIGH ROLLER DIE</div>
-            <div class="dice-timer-badge" id="diceTimerBadge">10s</div>
-          </div>
-          
-          <div class="dice-wrapper">
-            <div id="diceDisplay" class="dice-3d casino-die" onclick="rollDice()" title="Click to Roll!">
-              <div class="dice-face face-front" id="dicePips">
-                <span class="pip pip-center"></span>
-              </div>
-            </div>
-            <div class="dice-pedestal casino-felt-pedestal"></div>
+      <!-- Controls Panel (Sidebar on PC, Compact Dock on Mobile) -->
+      <aside class="side-panel">
+
+        <!-- Dice Action Card with Perimeter Timer Ring -->
+        <section class="card dice-dock" id="diceDock">
+          <svg class="dice-timer-ring" id="diceTimerSvg" aria-hidden="true">
+            <rect class="timer-ring-track" id="timerRingTrack" pathLength="100"></rect>
+            <rect class="timer-ring-fill" id="timerRingFill" pathLength="100"></rect>
+          </svg>
+
+          <div class="dice-dock-status">
+            <span class="dice-phase-label" id="timerLabel">Waiting...</span>
+            <p id="gameMessage" class="game-msg">Tap the die to begin!</p>
           </div>
 
-          <button id="btnRoll" class="btn btn-gold btn-roll btn-block" onclick="rollDice()">
-            <span class="btn-shine"></span>
-            <span class="btn-content">🎲 ROLL DICE (+10 🪙 on 6)</span>
+          <button type="button" id="diceDisplay" class="dice-box" onclick="rollDice()" aria-label="Tap die to roll" title="Tap die to roll">
+            <span class="dice-face" id="dicePips"></span>
           </button>
-          
-          <div id="gameMessage" class="game-message">Roll the dice to make your move!</div>
-        </div>
+        </section>
 
-        <!-- Player Battle Cards with Live Chips Balance -->
-        <div class="game-card casino-card players-card">
-          <div class="card-title">VIP SEATS AT TABLE</div>
-          <div id="gamePlayerList" class="game-player-list"></div>
-        </div>
-
-        <!-- In-Game Battle Chat -->
-        <div class="game-card casino-card chat-card">
-          <div class="card-title">TABLE CHAT</div>
-          <div id="chatMessages" class="chat-messages"></div>
-          <div class="chat-input-row">
-            <input type="text" id="chatInput" placeholder="Message the table..." maxlength="200"
-                   onkeydown="if(event.key==='Enter')sendChat()">
-            <button class="btn btn-gold btn-sm" onclick="sendChat()">Send</button>
+        <!-- Players Card -->
+        <section class="card players-dock">
+          <div class="card-head compact">
+            <h3>Players</h3>
           </div>
-        </div>
+          <div id="gamePlayerList" class="game-player-list"></div>
+        </section>
 
-      </div>
+        <!-- Chat Card (Collapsible toggle on mobile) -->
+        <section class="card chat-dock" id="chatDock">
+          <button type="button" class="chat-toggle-head" onclick="toggleMobileChat()">
+            <span class="chat-title-wrap">
+              <strong>Chat</strong>
+              <span id="chatUnreadDot" class="unread-dot" style="display:none"></span>
+            </span>
+            <span class="chat-chevron" id="chatChevron">▾</span>
+          </button>
+
+          <div class="chat-body" id="chatBody">
+            <div id="chatMessages" class="chat-messages"></div>
+            <div class="quick-reactions">
+              <button type="button" onclick="sendQuickReaction('😂')">😂</button>
+              <button type="button" onclick="sendQuickReaction('🔥')">🔥</button>
+              <button type="button" onclick="sendQuickReaction('👏')">👏</button>
+              <button type="button" onclick="sendQuickReaction('😭')">😭</button>
+              <button type="button" onclick="sendQuickReaction('🎲')">🎲</button>
+            </div>
+            <div class="chat-input-row">
+              <input type="text" id="chatInput" placeholder="Say something..." maxlength="200" onkeydown="if(event.key==='Enter')sendChat()">
+              <button type="button" class="btn btn-primary btn-sm" onclick="sendChat()">Send</button>
+            </div>
+          </div>
+        </section>
+
+      </aside>
     </div>
   </div>
-</div>
+</main>
 
-<!-- ───── VIP Profile & History Modal ───── -->
-<div id="profileModal" class="overlay" style="display:none">
-  <div class="overlay-content profile-modal-card">
-    <div class="modal-header">
-      <div class="modal-title-wrap">
-        <span class="modal-crown">👑</span>
-        <h2>VIP PLAYER PASSPORT</h2>
-      </div>
-      <button class="modal-close-btn" onclick="closeProfileModal()">✕</button>
-    </div>
-
-    <div class="profile-summary-section">
-      <div class="profile-avatar-large" id="modalAvatarDisplay">👑</div>
-      <div class="profile-info-column">
-        <div class="profile-name-edit-row">
-          <input type="text" id="modalPlayerNameInput" maxlength="15" value="High Roller" placeholder="Enter nickname">
-          <button class="btn btn-gold btn-sm" onclick="saveProfileFromModal()">Save</button>
-        </div>
-        <div class="profile-tier-badge" id="modalVipTier">🥉 Bronze Bettor</div>
-        <div class="profile-balance-highlight">
-          <span class="chip-symbol">🪙</span>
-          <span id="modalCoinsCount">1,000</span> Casino Chips
-        </div>
-      </div>
-    </div>
-
-    <!-- Career Statistics Grid -->
-    <div class="stats-grid">
-      <div class="stat-box">
-        <span class="stat-num" id="statGames">0</span>
-        <span class="stat-title">Games</span>
-      </div>
-      <div class="stat-box gold">
-        <span class="stat-num" id="statWins">0</span>
-        <span class="stat-title">1st Place Wins</span>
-      </div>
-      <div class="stat-box">
-        <span class="stat-num" id="statWinRate">0%</span>
-        <span class="stat-title">Win Rate</span>
-      </div>
-      <div class="stat-box">
-        <span class="stat-num" id="statCaptures">0</span>
-        <span class="stat-title">Bounties Captured</span>
-      </div>
-      <div class="stat-box">
-        <span class="stat-num" id="statFinished">0</span>
-        <span class="stat-title">Pawns Home</span>
-      </div>
-      <div class="stat-box">
-        <span class="stat-num" id="statSixes">0</span>
-        <span class="stat-title">Sixes Rolled</span>
-      </div>
-    </div>
-
-    <!-- Match History Section -->
-    <div class="history-section">
-      <div class="history-header">
-        <h3>RECENT TABLE MATCHES</h3>
-        <span class="history-count" id="historyCount">0 Matches</span>
-      </div>
-      <div id="matchHistoryList" class="history-list">
-        <!-- Rendered history cards -->
-        <p class="empty-history-msg">No matches played yet. Roll your first table!</p>
-      </div>
-    </div>
-
-    <div class="modal-footer">
-      <button id="modalClaimBonusBtn" class="btn btn-gold btn-block" onclick="claimHourlyBonus()">
-        🎁 Collect 250 Free Chips (Hourly Bonus)
-      </button>
-    </div>
-  </div>
-</div>
-
-<!-- ───── Game Over Overlay (Casino Jackpot Celebration) ───── -->
+<!-- ───── Game Over Modal ───── -->
 <div id="gameOverOverlay" class="overlay" style="display:none">
-  <div class="overlay-content casino-card victory-card">
-    <div class="winner-trophy-wrapper">
-      <div class="winner-trophy">🏆</div>
-      <div class="trophy-glow"></div>
-      <div class="gold-confetti-shower">🪙 ✨ 🪙</div>
-    </div>
-    <h2 class="victory-title">CASINO TABLE CONCLUDED</h2>
-    <p class="victory-sub">Chip payouts have been credited to player wallets!</p>
-    
-    <div id="gameOverResults" class="rankings-list"></div>
-    
-    <div class="victory-actions">
-      <button class="btn btn-gold btn-block btn-lg" onclick="location.reload()">
-        <span class="btn-shine"></span>
-        <span class="btn-content">🔄 Return to Lobby / Play Again</span>
-      </button>
-      <button class="btn btn-outline-gold btn-block" onclick="openProfileModal()">
-        📜 View Career Stats & Coins
+  <div class="card modal-card">
+    <div class="trophy-burst" aria-hidden="true">🏆</div>
+    <h2 id="gameOverHeading">Game Over!</h2>
+    <p class="muted-text" id="gameOverSub">Great match, everyone!</p>
+
+    <div id="gameOverResults" class="results-list"></div>
+
+    <div class="modal-actions">
+      <button type="button" class="btn btn-primary btn-lg btn-block" onclick="leaveRoomToHome()">
+        Play Again
       </button>
     </div>
   </div>
 </div>
 
-<script src="https://ludo-cox.onrender.com/socket.io/socket.io.js"></script>
-<script src="game.js"></script>
+<!-- Socket.io client from CDN (fast, version-matched to server ^4.7.5) -->
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js" crossorigin="anonymous"></script>
+<script src="game.js?v=4"></script>
 </body>
 </html>
