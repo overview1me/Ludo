@@ -3,7 +3,10 @@
 //  Numbered pieces, hopping, stacking, voice chat, reconnect
 // ═══════════════════════════════════════════════════════════
 
-const socket = io();
+const BACKEND_URL = (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
+  ? ''
+  : 'https://ludo-cox.onrender.com';
+const socket = io(BACKEND_URL || undefined);
 
 // ─── Sound System (Web Audio API Synthesizer) ────────────────
 let audioCtx = null;
@@ -124,7 +127,7 @@ async function loadPlayerProfile() {
   const pid = getPersistentPlayerId();
   playerProfile.id = pid;
   try {
-    const res = await fetch(`/api/profile/${pid}`);
+    const res = await fetch(`${BACKEND_URL}/api/profile/${pid}`);
     if (res.ok) { const data = await res.json(); if (data) playerProfile = data; }
   } catch (e) {}
   updateProfileUI();
@@ -180,7 +183,7 @@ function updateProfileUI() {
 async function selectAvatar(emoji) {
   playerProfile.avatar = emoji;
   updateProfileUI();
-  try { await fetch('/api/profile', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id:playerProfile.id,avatar:emoji}) }); } catch(e){}
+  try { await fetch(`${BACKEND_URL}/api/profile`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id:playerProfile.id,avatar:emoji}) }); } catch(e){}
 }
 
 async function saveProfileFromModal() {
@@ -188,13 +191,13 @@ async function saveProfileFromModal() {
   const newName = (inp.value||'High Roller').trim().slice(0,15);
   playerProfile.username = newName;
   updateProfileUI();
-  try { await fetch('/api/profile', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id:playerProfile.id,username:newName}) }); closeProfileModal(); showFloatingCoins(0,'Profile Saved! ✨'); } catch(e){}
+  try { await fetch(`${BACKEND_URL}/api/profile`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id:playerProfile.id,username:newName}) }); closeProfileModal(); showFloatingCoins(0,'Profile Saved! ✨'); } catch(e){}
 }
 
 async function claimHourlyBonus() {
   playSound('chip');
   try {
-    const res = await fetch('/api/bonus/claim', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id:playerProfile.id}) });
+    const res = await fetch(`${BACKEND_URL}/api/bonus/claim`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id:playerProfile.id}) });
     const result = await res.json();
     if (result.success) { playerProfile.coins = result.newBalance; updateProfileUI(); showFloatingCoins(result.bonusAmount,'🎁 Free Chips!'); playSound('win'); }
     else showFloatingCoins(0, result.message||'Bonus not ready!');
