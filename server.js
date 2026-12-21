@@ -30,7 +30,7 @@ const PLAYER_CONFIG = {
 };
 
 const SAFE_POSITIONS = [0, 8, 13, 21, 26, 34, 39, 47];
-const TURN_TIMEOUT_SECONDS = 10;
+const TURN_TIMEOUT_SECONDS = 15;
 
 const BOT_NAMES = ['Bot Alex', 'Bot Maya', 'Bot Sam', 'Bot Leo'];
 const BOT_AVATARS = ['🤖', '🦊', '🐼', '🐸'];
@@ -374,6 +374,41 @@ function selectBestBotMove(room, playerColor, moves) {
   return bestMove;
 }
 
+function areMovesEquivalent(tokens, validMoves) {
+  if (validMoves.length <= 1) return true;
+  const firstTok = tokens[validMoves[0].tokenIndex];
+  if (!firstTok) return false;
+
+  // All valid moves are still in home base (identical unnumbered pins)
+  if (validMoves.every(m => tokens[m.tokenIndex]?.state === 'home')) {
+    return true;
+  }
+
+  // All valid moves are stacked on the exact same track square
+  if (
+    firstTok.state === 'active' &&
+    validMoves.every(m => {
+      const t = tokens[m.tokenIndex];
+      return t && t.state === 'active' && t.trackPos === firstTok.trackPos;
+    })
+  ) {
+    return true;
+  }
+
+  // All valid moves are stacked on the exact same home column square
+  if (
+    firstTok.state === 'homeColumn' &&
+    validMoves.every(m => {
+      const t = tokens[m.tokenIndex];
+      return t && t.state === 'homeColumn' && t.homePos === firstTok.homePos;
+    })
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 // ─── Dice & Move Handlers ───────────────────────────────────
 
 function handleRollDice(room, currentPlayer) {
@@ -443,17 +478,18 @@ function handleRollDice(room, currentPlayer) {
         currentPlayer: sanitizePlayer(room.players[room.currentPlayerIndex])
       });
       startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
-    }, 950);
+    }, 750);
   } else if (currentPlayer.isBot) {
     room.pendingActionTimer = setTimeout(() => {
       if (!room.gameStarted || room.gameOver) return;
       const bestMove = selectBestBotMove(room, currentPlayer.color, validMoves);
       handleMoveToken(room, currentPlayer, bestMove.tokenIndex);
-    }, 750);
-  } else if (validMoves.length === 1) {
+    }, 680);
+  } else if (areMovesEquivalent(room.tokens[currentPlayer.color] || [], validMoves)) {
+    const autoMoveChoice = validMoves[0];
     const sock = io.sockets.sockets.get(currentPlayer.id);
-    if (sock) sock.emit('validMoves', { moves: validMoves, autoMove: true });
-    // Safety timer in case client drops before emitting auto-move
+    if (sock) sock.emit('validMoves', { moves: [autoMoveChoice], autoMove: true });
+    // Safety fallback timer in case client drops before emitting auto-move
     startTurnTimer(room, 'move', TURN_TIMEOUT_SECONDS);
   } else {
     const sock = io.sockets.sockets.get(currentPlayer.id);
@@ -643,7 +679,7 @@ function handleLeaveSocket(socket) {
           clearPendingTimer(room);
           rooms.delete(roomCode);
         }
-      }, 5 * 60 * 1000);
+      }, 10 * 60 * 1000);
     }
   }
 }
@@ -700,12 +736,16 @@ io.on('connection', (socket) => {
     });
   });
 
-  socket.on('joinRoom', ({ roomCode, playerName, persistentId, avatar }) => {
+  socket.on('joinRoom', ({ roomCode, playerName, persistentId, avatar, autoRejoin }) => {
     const code = (roomCode || '').trim();
     const room = rooms.get(code);
 
     if (!room) {
-      socket.emit('error', { message: 'Room not found. Double-check the 3-digit code.' });
+      if (autoRejoin) {
+        socket.emit('rejoinFailed', { roomCode: code });
+      } else {
+        socket.emit('error', { message: 'Room not found. Double-check the 3-digit code.' });
+      }
       return;
     }
 
@@ -765,8 +805,25 @@ io.on('connection', (socket) => {
       });
 
       if (room.gameStarted && !room.gameOver && room.players[room.currentPlayerIndex]?.id === socket.id) {
-        startTurnTimer(room, room.diceRolled ? 'move' : 'roll', TURN_TIMEOUT_SECONDS);
+        if (room.diceRolled && room.diceValue) {
+          const validMoves = getValidMoves(room, existingPlayer.color, room.diceValue);
+          if (validMoves.length > 0) {
+            const isAuto = areMovesEquivalent(room.tokens[existingPlayer.color] || [], validMoves);
+            socket.emit('validMoves', {
+              moves: isAuto ? [validMoves[0]] : validMoves,
+              autoMove: isAuto
+            });
+          }
+          startTurnTimer(room, 'move', TURN_TIMEOUT_SECONDS);
+        } else {
+          startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
+        }
       }
+      return;
+    }
+
+    if (autoRejoin) {
+      socket.emit('rejoinFailed', { roomCode: code });
       return;
     }
 

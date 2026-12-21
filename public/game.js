@@ -18,6 +18,29 @@ const socket = io(BACKEND_URL || undefined, {
   reconnectionDelayMax: 4000
 });
 
+// ─── Haptic Feedback (strong tactile vibration patterns) ────
+function haptic(pattern) {
+  try {
+    if (!navigator.vibrate) return;
+    navigator.vibrate(pattern);
+  } catch (e) {}
+}
+
+function hapticEvent(type) {
+  switch (type) {
+    case 'tap':     haptic(20); break;
+    case 'dice':    haptic([40, 28, 36, 26, 44, 30, 52, 34, 85]); break;
+    case 'six':     haptic([65, 35, 110]); break;
+    case 'hop':     haptic(24); break;
+    case 'capture': haptic([95, 45, 140]); break;
+    case 'finish':  haptic([55, 35, 75, 35, 130]); break;
+    case 'turn':    haptic([45, 35, 45]); break;
+    case 'tick':    haptic(55); break;
+    case 'win':     haptic([80, 40, 80, 40, 140, 50, 210]); break;
+    default: break;
+  }
+}
+
 // ─── Sound Effects (Web Audio API) ──────────────────────────
 let audioCtx = null;
 let soundEnabled = true;
@@ -32,6 +55,33 @@ function initAudio() {
   }
 }
 
+function playNoiseBurst(startTime, duration, freq, gainLevel, q = 3.5) {
+  if (!audioCtx) return;
+  const sampleCount = Math.max(1, Math.floor(audioCtx.sampleRate * duration));
+  const buffer = audioCtx.createBuffer(1, sampleCount, audioCtx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < sampleCount; i++) {
+    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (sampleCount * 0.28));
+  }
+  const src = audioCtx.createBufferSource();
+  src.buffer = buffer;
+
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(freq, startTime);
+  filter.Q.setValueAtTime(q, startTime);
+
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(gainLevel, startTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(audioCtx.destination);
+  src.start(startTime);
+  src.stop(startTime + duration);
+}
+
 function playSound(type) {
   if (!soundEnabled) return;
   try {
@@ -40,16 +90,29 @@ function playSound(type) {
     const t = audioCtx.currentTime;
 
     if (type === 'dice') {
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.connect(gain); gain.connect(audioCtx.destination);
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(160, t);
-      osc.frequency.exponentialRampToValueAtTime(340, t + 0.07);
-      osc.frequency.exponentialRampToValueAtTime(180, t + 0.19);
-      gain.gain.setValueAtTime(0.22, t);
-      gain.gain.exponentialRampToValueAtTime(0.01, t + 0.22);
-      osc.start(t); osc.stop(t + 0.22);
+      // Realistic wooden/acrylic die tumbling rattle + final settle knock
+      const hits = [
+        { dt: 0.00, freq: 1150, tone: 290, vol: 0.24 },
+        { dt: 0.055, freq: 1480, tone: 340, vol: 0.20 },
+        { dt: 0.115, freq: 980,  tone: 250, vol: 0.22 },
+        { dt: 0.175, freq: 1620, tone: 360, vol: 0.18 },
+        { dt: 0.245, freq: 1210, tone: 280, vol: 0.21 },
+        { dt: 0.325, freq: 920,  tone: 220, vol: 0.23 },
+        { dt: 0.420, freq: 640,  tone: 145, vol: 0.34 }
+      ];
+      hits.forEach(({ dt, freq, tone, vol }) => {
+        const at = t + dt;
+        playNoiseBurst(at, 0.055, freq, vol, 2.8);
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(tone, at);
+        osc.frequency.exponentialRampToValueAtTime(tone * 0.42, at + 0.045);
+        g.gain.setValueAtTime(vol * 0.65, at);
+        g.gain.exponentialRampToValueAtTime(0.001, at + 0.05);
+        osc.connect(g); g.connect(audioCtx.destination);
+        osc.start(at); osc.stop(at + 0.055);
+      });
     } else if (type === 'pop') {
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
@@ -64,33 +127,34 @@ function playSound(type) {
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
       osc.connect(gain); gain.connect(audioCtx.destination);
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(390, t);
-      osc.frequency.exponentialRampToValueAtTime(740, t + 0.045);
-      osc.frequency.exponentialRampToValueAtTime(560, t + 0.09);
-      gain.gain.setValueAtTime(0.18, t);
-      gain.gain.exponentialRampToValueAtTime(0.01, t + 0.1);
-      osc.start(t); osc.stop(t + 0.1);
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(320, t);
+      osc.frequency.exponentialRampToValueAtTime(640, t + 0.04);
+      osc.frequency.exponentialRampToValueAtTime(420, t + 0.085);
+      gain.gain.setValueAtTime(0.2, t);
+      gain.gain.exponentialRampToValueAtTime(0.008, t + 0.09);
+      osc.start(t); osc.stop(t + 0.095);
     } else if (type === 'capture') {
+      playNoiseBurst(t, 0.14, 520, 0.3, 1.5);
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
       osc.connect(gain); gain.connect(audioCtx.destination);
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(500, t);
-      osc.frequency.exponentialRampToValueAtTime(90, t + 0.26);
-      gain.gain.setValueAtTime(0.22, t);
-      gain.gain.exponentialRampToValueAtTime(0.01, t + 0.28);
-      osc.start(t); osc.stop(t + 0.28);
+      osc.frequency.setValueAtTime(460, t);
+      osc.frequency.exponentialRampToValueAtTime(80, t + 0.28);
+      gain.gain.setValueAtTime(0.26, t);
+      gain.gain.exponentialRampToValueAtTime(0.01, t + 0.3);
+      osc.start(t); osc.stop(t + 0.3);
     } else if (type === 'tick') {
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
       osc.connect(gain); gain.connect(audioCtx.destination);
       osc.type = 'sine';
       osc.frequency.setValueAtTime(880, t);
-      osc.frequency.exponentialRampToValueAtTime(500, t + 0.04);
-      gain.gain.setValueAtTime(0.12, t);
-      gain.gain.exponentialRampToValueAtTime(0.01, t + 0.05);
-      osc.start(t); osc.stop(t + 0.05);
+      osc.frequency.exponentialRampToValueAtTime(480, t + 0.045);
+      gain.gain.setValueAtTime(0.14, t);
+      gain.gain.exponentialRampToValueAtTime(0.01, t + 0.055);
+      osc.start(t); osc.stop(t + 0.06);
     } else if (type === 'win') {
       const notes = [523.25, 659.25, 783.99, 1046.5];
       notes.forEach((freq, i) => {
@@ -119,8 +183,38 @@ function toggleSound() {
 const STORAGE_KEYS = {
   id: 'ludo_player_id',
   name: 'ludo_player_name',
-  avatar: 'ludo_player_avatar'
+  avatar: 'ludo_player_avatar',
+  activeRoom: 'ludo_active_room'
 };
+
+function saveActiveRoom(code) {
+  if (code) localStorage.setItem(STORAGE_KEYS.activeRoom, code);
+  else localStorage.removeItem(STORAGE_KEYS.activeRoom);
+}
+
+function getSavedActiveRoom() {
+  const code = localStorage.getItem(STORAGE_KEYS.activeRoom);
+  return code && /^\d{3}$/.test(code) ? code : null;
+}
+
+function tryAutoRejoin() {
+  if (currentRoom) return;
+  if (!localPlayer.id) loadLocalPrefs();
+  const savedRoom = getSavedActiveRoom();
+  const params = new URLSearchParams(window.location.search);
+  const urlRoom = params.get('room');
+  // If user clicked a WhatsApp link for a DIFFERENT room, respect the link instead
+  if (urlRoom && /^\d{3}$/.test(urlRoom.trim()) && urlRoom.trim() !== savedRoom) return;
+  if (!savedRoom) return;
+
+  socket.emit('joinRoom', {
+    roomCode: savedRoom,
+    playerName: localPlayer.name || 'Player',
+    persistentId: localPlayer.id,
+    avatar: localPlayer.avatar,
+    autoRejoin: true
+  });
+}
 
 const localPlayer = {
   id: '',
@@ -154,6 +248,7 @@ function selectAvatar(emoji) {
   document.querySelectorAll('.avatar-opt').forEach(btn => {
     btn.classList.toggle('active', btn.getAttribute('data-avatar') === emoji);
   });
+  hapticEvent('tap');
   playSound('pop');
 }
 
@@ -333,22 +428,16 @@ function stopClientTurnTimer() {
     fill.style.strokeDashoffset = '100';
     fill.classList.remove('warning', 'danger');
   }
-  const sec = document.getElementById('timerSeconds');
-  if (sec) {
-    sec.textContent = '--';
-    sec.classList.remove('warning', 'danger');
-  }
 }
 
 function startClientTurnTimer(duration, phase, playerColor, playerId, playerName) {
   stopClientTurnTimer();
   syncTimerRingSize();
 
-  const totalSec = duration || 10;
+  const totalSec = duration || 15;
   lastTickSecond = -1;
 
   const fill = document.getElementById('timerRingFill');
-  const sec = document.getElementById('timerSeconds');
   const label = document.getElementById('timerLabel');
   const isMe = playerId === myId;
   const colorHex = COLORS[playerColor]?.hex || '#4f46e5';
@@ -374,20 +463,16 @@ function startClientTurnTimer(duration, phase, playerColor, playerId, playerName
     if (fill) {
       fill.style.strokeDashoffset = String(100 - pct);
       const isDanger = s <= 3;
-      const isWarn = s > 3 && s <= 5;
+      const isWarn = s > 3 && s <= 6;
       fill.classList.toggle('danger', isDanger);
       fill.classList.toggle('warning', isWarn);
       if (!isDanger && !isWarn) fill.style.stroke = colorHex;
       else fill.style.stroke = '';
     }
-    if (sec) {
-      sec.textContent = `${s}s`;
-      sec.classList.toggle('danger', s <= 3);
-      sec.classList.toggle('warning', s > 3 && s <= 5);
-    }
 
     if (isMe && s <= 3 && s > 0 && s !== lastTickSecond) {
       lastTickSecond = s;
+      hapticEvent('tick');
       playSound('tick');
     }
     if (rem <= 0) {
@@ -441,6 +526,7 @@ function startGame() { initAudio(); socket.emit('startGame'); }
 function rollDice() {
   if (!isMyTurn || diceRolled || activePawnHop) return;
   initAudio();
+  hapticEvent('dice');
   socket.emit('rollDice');
 }
 
@@ -530,6 +616,7 @@ function leaveRoomToHome() {
   stopClientTurnTimer();
   if (autoMoveTimeout) { clearTimeout(autoMoveTimeout); autoMoveTimeout = null; }
   if (currentRoom) socket.emit('leaveRoom');
+  saveActiveRoom(null);
 
   currentRoom = null;
   hostId = null;
@@ -561,6 +648,22 @@ function leaveRoomToHome() {
 socket.on('connect', () => {
   myId = socket.id;
   setConnectionStatus('online', 'Live');
+  // Automatically restore seat if player accidentally refreshed/closed the tab or dropped connection
+  if (currentRoom && isGameActive) {
+    socket.emit('joinRoom', {
+      roomCode: currentRoom,
+      playerName: localPlayer.name || getChosenName(),
+      persistentId: localPlayer.id,
+      avatar: localPlayer.avatar,
+      autoRejoin: true
+    });
+  } else {
+    tryAutoRejoin();
+  }
+});
+
+socket.on('rejoinFailed', () => {
+  saveActiveRoom(null);
 });
 
 socket.on('disconnect', () => {
@@ -573,6 +676,7 @@ socket.on('connect_error', () => {
 
 socket.on('roomCreated', (data) => {
   currentRoom = data.roomCode;
+  saveActiveRoom(currentRoom);
   hostId = data.hostId || myId;
   isHost = true;
   players = data.players;
@@ -586,6 +690,7 @@ socket.on('roomCreated', (data) => {
 
 socket.on('roomJoined', (data) => {
   currentRoom = data.roomCode;
+  saveActiveRoom(currentRoom);
   hostId = data.hostId || null;
   isHost = hostId === myId;
   players = data.players;
@@ -671,6 +776,12 @@ socket.on('diceRolled', (data) => {
   diceRolled = true;
   animateDiceRoll(diceValue);
   playSound('dice');
+  if (data.playerId !== myId) {
+    // Subtle haptic cue for opponents rolling; local roller already got immediate strong rattle on tap
+    haptic(25);
+  } else if (diceValue === 6) {
+    setTimeout(() => hapticEvent('six'), 440);
+  }
   updateTurnUI();
 
   const roller = players.find(p => p.id === data.playerId);
@@ -682,16 +793,16 @@ socket.on('validMoves', (data) => {
   validMoves = data.moves || [];
   if (autoMoveTimeout) { clearTimeout(autoMoveTimeout); autoMoveTimeout = null; }
 
-  if (data.autoMove && validMoves.length === 1) {
+  if (data.autoMove && validMoves.length >= 1) {
     setMessage(`Rolled ${diceValue} — moving automatically...`);
     autoMoveTimeout = setTimeout(() => {
-      if (validMoves.length === 1 && isMyTurn) {
+      if (validMoves.length >= 1 && isMyTurn) {
         socket.emit('moveToken', { tokenIndex: validMoves[0].tokenIndex });
         validMoves = [];
       }
-    }, 520);
+    }, 480);
   } else {
-    setMessage(`Rolled ${diceValue}! Tap a glowing piece.`);
+    setMessage(`Rolled ${diceValue}! Tap a glowing pin.`);
   }
 });
 
@@ -721,12 +832,16 @@ socket.on('extraTurn', (data) => {
 });
 
 socket.on('turnChanged', (data) => {
+  const wasMyTurn = isMyTurn;
   currentPlayerIndex = data.currentPlayerIndex;
   diceRolled = false;
   diceValue = null;
   validMoves = [];
   updateTurnUI();
   renderGamePlayers();
+  if (isMyTurn && !wasMyTurn) {
+    hapticEvent('turn');
+  }
 });
 
 socket.on('turnLost', (data) => {
@@ -740,7 +855,9 @@ socket.on('noMoves', (data) => {
 
 socket.on('gameOver', (data) => {
   isGameActive = false;
+  saveActiveRoom(null);
   stopClientTurnTimer();
+  hapticEvent('win');
   showGameOver(data);
   playSound('win');
 });
@@ -1139,6 +1256,7 @@ function updateAndDrawActiveHop(now) {
   drawPiece(curX + liftX, curY + liftY, ah.color, ah.tokenIndex + 1, false, hopScale, now);
 
   if (rawT >= 1) {
+    hapticEvent('hop');
     playSound('hop');
     addLandingRipple(target.x, target.y, ah.color);
     ah.currentStepIndex++;
@@ -1158,11 +1276,13 @@ function finishActiveHop() {
   tokens = ah.finalTokens;
 
   if (ah.captured) {
+    hapticEvent('capture');
     playSound('capture');
     const finalWp = ah.waypoints[ah.waypoints.length - 1];
     if (finalWp) addCaptureParticles(finalWp.x, finalWp.y);
   }
   if (ah.tokenFinished) {
+    hapticEvent('finish');
     playSound('win');
     addCelebrationParticles(7.5 * cellSize, 7.5 * cellSize, 28);
   }
@@ -1763,6 +1883,7 @@ function handleCanvasTap(clientX, clientY) {
 
   if (best >= 0) {
     initAudio();
+    hapticEvent('tap');
     socket.emit('moveToken', { tokenIndex: best });
     validMoves = [];
     setMessage('');
@@ -1801,4 +1922,11 @@ window.addEventListener('DOMContentLoaded', () => {
     const nameInput = document.getElementById('playerName');
     if (nameInput && !nameInput.value.trim()) nameInput.focus();
   }
+
+  // Auto-rejoin when returning from background tab/WhatsApp on mobile
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && socket.connected && !currentRoom) {
+      tryAutoRejoin();
+    }
+  });
 });

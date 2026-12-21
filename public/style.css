@@ -806,8 +806,7 @@ body {
   gap: 8px;
 }
 
-.game-topbar-left,
-.game-topbar-right {
+.game-topbar-left {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -880,39 +879,6 @@ body {
   border-radius: 50%;
   background: var(--primary);
   flex-shrink: 0;
-}
-
-.timer-pill {
-  font-family: var(--font-display);
-  font-size: 14px;
-  font-weight: 700;
-  min-width: 44px;
-  text-align: center;
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  color: var(--text);
-  box-shadow: var(--shadow-sm);
-  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
-}
-
-.timer-pill.warning {
-  background: #fef3c7;
-  color: #b45309;
-  border-color: #fcd34d;
-}
-
-.timer-pill.danger {
-  background: #fee2e2;
-  color: #dc2626;
-  border-color: #fca5a5;
-  animation: timerPulse 0.6s ease-in-out infinite alternate;
-}
-
-@keyframes timerPulse {
-  from { transform: scale(1); }
-  to { transform: scale(1.08); }
 }
 
 /* Desktop 2-column grid */
