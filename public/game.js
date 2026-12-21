@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════
 //  Ludo Friends — Clean Multiplayer Client
 //  Smooth box-by-box hopping, per-player board rotation,
-//  WhatsApp invite sharing, 10s turn timer & smart bots
+//  WhatsApp invite sharing, 15s turn timer & smart bots
 // ═══════════════════════════════════════════════════════════
 
 const isLocalHost = (
@@ -453,6 +453,17 @@ let lastTickSecond = -1;
 let toastTimeout = null;
 let diceAnimTimeout = null;
 let autoMoveTimeout = null;
+let sixHapticTimeout = null;
+
+function clearTransientTimers() {
+  if (autoMoveTimeout) { clearTimeout(autoMoveTimeout); autoMoveTimeout = null; }
+  if (rollAckTimeout) { clearTimeout(rollAckTimeout); rollAckTimeout = null; }
+  if (hopSafetyTimeout) { clearTimeout(hopSafetyTimeout); hopSafetyTimeout = null; }
+  if (diceAnimTimeout) { clearTimeout(diceAnimTimeout); diceAnimTimeout = null; }
+  if (sixHapticTimeout) { clearTimeout(sixHapticTimeout); sixHapticTimeout = null; }
+  const die = document.getElementById('diceDisplay');
+  if (die) die.classList.remove('rolling');
+}
 
 // ─── UI Helpers ─────────────────────────────────────────────
 function showScreen(id) {
@@ -786,7 +797,7 @@ function confirmLeaveToHome() {
 
 function leaveRoomToHome() {
   stopClientTurnTimer();
-  if (autoMoveTimeout) { clearTimeout(autoMoveTimeout); autoMoveTimeout = null; }
+  clearTransientTimers();
   if (currentRoom) socket.emit('leaveRoom');
   saveActiveRoom(null);
   if (window.location.search) {
@@ -887,6 +898,9 @@ socket.on('roomCreated', (data) => {
   teamMode = !!data.teamMode;
   isGameActive = false;
 
+  const errEl = document.getElementById('landingError');
+  if (errEl) errEl.textContent = '';
+
   updateLobbyHeader();
   renderLobbyPlayers();
   showScreen('lobby');
@@ -902,11 +916,15 @@ socket.on('roomJoined', (data) => {
   fastMode = !!data.fastMode;
   teamMode = !!data.teamMode;
 
+  const errEl = document.getElementById('landingError');
+  if (errEl) errEl.textContent = '';
+
   updateLobbyHeader();
   renderLobbyPlayers();
   if (data.reconnected) {
-    showToast('Reconnected to the room!');
-    if (!isGameActive) showScreen('lobby');
+    showToast(data.gameStarted ? 'Reconnected to the game!' : 'Reconnected to the room!');
+    // Avoid flashing the lobby when reconnecting into an already-started game
+    if (!data.gameStarted && !isGameActive) showScreen('lobby');
   } else {
     showScreen('lobby');
   }
@@ -951,6 +969,7 @@ socket.on('playerReconnected', (data) => {
 });
 
 socket.on('gameStarted', (data) => {
+  clearTransientTimers();
   players = data.players;
   tokens = data.tokens;
   currentPlayerIndex = data.currentPlayerIndex;
@@ -1015,7 +1034,8 @@ socket.on('diceRolled', (data) => {
     // Subtle haptic cue for opponents rolling; local roller already got immediate strong rattle on tap
     haptic(25);
   } else if (diceValue === 6) {
-    setTimeout(() => hapticEvent('six'), 440);
+    if (sixHapticTimeout) clearTimeout(sixHapticTimeout);
+    sixHapticTimeout = setTimeout(() => { sixHapticTimeout = null; hapticEvent('six'); }, 440);
   }
   updateTurnUI();
 
@@ -1070,6 +1090,13 @@ socket.on('extraTurn', (data) => {
 
 socket.on('turnChanged', (data) => {
   if (rollAckTimeout) { clearTimeout(rollAckTimeout); rollAckTimeout = null; }
+  if (autoMoveTimeout) { clearTimeout(autoMoveTimeout); autoMoveTimeout = null; }
+  if (diceAnimTimeout) {
+    clearTimeout(diceAnimTimeout);
+    diceAnimTimeout = null;
+    const die = document.getElementById('diceDisplay');
+    if (die) die.classList.remove('rolling');
+  }
   // Ensure no stale hop animation stays locked when the next turn starts
   if (activePawnHop) finishActiveHop();
   const wasMyTurn = isMyTurn;
@@ -1098,6 +1125,10 @@ socket.on('gameOver', (data) => {
   isGameActive = false;
   saveActiveRoom(null);
   stopClientTurnTimer();
+  clearTransientTimers();
+  if (activePawnHop) {
+    activePawnHop = null;
+  }
   hapticEvent('win');
   showGameOver(data);
   playSound('win');
@@ -1580,7 +1611,7 @@ function startBoxByBoxHop(data) {
 function updateAndDrawActiveHop(now) {
   if (!activePawnHop) return;
   const ah = activePawnHop;
-  const rawT = Math.min(1, (now - ah.stepStartTime) / ah.stepDuration);
+  const rawT = Math.max(0, Math.min(1, (now - ah.stepStartTime) / ah.stepDuration));
   // Smooth ease for crisp box-to-box hop
   const t = rawT < 0.5 ? 2 * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 2) / 2;
 
@@ -2254,7 +2285,11 @@ function handleCanvasTap(clientX, clientY) {
   if (!activeColor || !tokens[activeColor]) return;
 
   let best = -1, minDist = Infinity;
-  const hit = Math.max(cs * 0.9, 34);
+  const hit = Math.max(cs * 0.95, 38);
+
+  // Measure distance relative to each 3D pin's visual center (slightly above base in screen space)
+  const liftOffsetX = sin * 8;
+  const liftOffsetY = -cos * 8;
 
   for (const move of validMoves) {
     const ti = move.tokenIndex;
@@ -2271,7 +2306,7 @@ function handleCanvasTap(clientX, clientY) {
       px = c * cs + cs / 2; py = r * cs + cs / 2;
     } else continue;
 
-    const d = Math.hypot(mx - px, my - py);
+    const d = Math.hypot(mx - (px + liftOffsetX), my - (py + liftOffsetY));
     if (d < hit && d < minDist) {
       minDist = d;
       best = ti;

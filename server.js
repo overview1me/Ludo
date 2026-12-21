@@ -42,6 +42,7 @@ const BOT_AVATARS = ['🤖', '🦊', '🐼', '🐸'];
 const rooms = new Map();
 
 function sanitizePlayer(p) {
+  if (!p) return null;
   return {
     id: p.id,
     persistentId: p.persistentId || null,
@@ -293,6 +294,10 @@ function startTurnTimer(room, phase, duration = TURN_TIMEOUT_SECONDS) {
   const currentPlayer = room.players[room.currentPlayerIndex];
   if (!currentPlayer) return;
 
+  // Pause game cleanly if NO connected human remains (prevents infinite bot loops while nobody watches)
+  const hasConnectedHuman = room.players.some(p => !p.isBot && !p.disconnected);
+  if (!hasConnectedHuman) return;
+
   // Skip disconnected human players
   if (currentPlayer.disconnected && !currentPlayer.isBot) {
     const hasAvailable = room.players.some(
@@ -364,12 +369,13 @@ function startTurnTimer(room, phase, duration = TURN_TIMEOUT_SECONDS) {
 
 function scheduleBotTurnIfNeeded(room) {
   if (!room.gameStarted || room.gameOver) return;
+  if (!room.players.some(p => !p.isBot && !p.disconnected)) return;
   const currentPlayer = room.players[room.currentPlayerIndex];
   if (!currentPlayer || !currentPlayer.isBot) return;
 
   clearPendingTimer(room);
   room.pendingActionTimer = setTimeout(() => {
-    if (!room.gameStarted || room.gameOver) return;
+    if (!room.gameStarted || room.gameOver || room.isAnimatingMove) return;
     if (room.players[room.currentPlayerIndex]?.id !== currentPlayer.id) return;
     if (room.diceRolled) return;
     handleRollDice(room, currentPlayer);
@@ -454,7 +460,7 @@ function areMovesEquivalent(tokens, validMoves) {
 // ─── Dice & Move Handlers ───────────────────────────────────
 
 function handleRollDice(room, currentPlayer) {
-  if (!room.gameStarted || room.gameOver || room.diceRolled) return;
+  if (!room.gameStarted || room.gameOver || room.diceRolled || room.isAnimatingMove) return;
   clearRoomTimer(room);
   clearPendingTimer(room);
 
@@ -566,7 +572,7 @@ function handleRollDice(room, currentPlayer) {
 }
 
 function handleMoveToken(room, currentPlayer, tokenIndex) {
-  if (!room.gameStarted || room.gameOver || !room.diceRolled) return;
+  if (!room.gameStarted || room.gameOver || !room.diceRolled || room.isAnimatingMove) return;
 
   const ctrlColor = getControlledColor(room, currentPlayer.color);
   const validMoves = getValidMoves(room, ctrlColor, room.diceValue);
@@ -576,7 +582,12 @@ function handleMoveToken(room, currentPlayer, tokenIndex) {
   clearRoomTimer(room);
   clearPendingTimer(room);
 
+  // Immediately lock both flags so duplicate/rapid taps can NEVER double-move on one roll
   const rolledValue = room.diceValue;
+  room.diceRolled = false;
+  room.diceValue = null;
+  room.isAnimatingMove = true;
+
   const result = executeMove(room, ctrlColor, move);
   const stats = ensureMatchStats(room, currentPlayer.color);
 
@@ -594,6 +605,7 @@ function handleMoveToken(room, currentPlayer, tokenIndex) {
   const animDelay = Math.min(1250, Math.max(360, stepCount * 155 + (result.captured ? 300 : 100)));
 
   room.pendingActionTimer = setTimeout(() => {
+    room.isAnimatingMove = false;
     if (!room.gameStarted || room.gameOver) return;
 
     if (result.captured) {
@@ -657,9 +669,10 @@ function handleMoveToken(room, currentPlayer, tokenIndex) {
           });
           return;
         } else {
+          const finishedP = room.players.find(p => p.color === ctrlColor) || currentPlayer;
           io.in(room.code).emit('playerFinished', {
             playerColor: ctrlColor,
-            playerName: currentPlayer.name,
+            playerName: finishedP.name,
             rank: room.winners.length,
             helpingTeammate: true
           });
@@ -748,10 +761,13 @@ function handleMoveToken(room, currentPlayer, tokenIndex) {
 }
 
 function startNewMatch(room) {
+  clearRoomTimer(room);
+  clearPendingTimer(room);
   const activeColors = room.players.map(p => p.color);
   room.tokens = createInitialTokens(activeColors, room.fastMode);
   room.gameStarted = true;
   room.gameOver = false;
+  room.isAnimatingMove = false;
   room.currentPlayerIndex = 0;
   room.diceRolled = false;
   room.diceValue = null;
@@ -829,6 +845,7 @@ function handleLeaveSocket(socket, isExplicitLeave = false) {
     if (room.players[room.currentPlayerIndex]?.id === socket.id) {
       clearRoomTimer(room);
       clearPendingTimer(room);
+      room.isAnimatingMove = false;
       advanceTurn(room);
       const nextP = room.players[room.currentPlayerIndex];
       io.in(roomCode).emit('turnChanged', {
@@ -837,6 +854,18 @@ function handleLeaveSocket(socket, isExplicitLeave = false) {
         controlledColor: getControlledColor(room, nextP.color)
       });
       startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
+    }
+  } else if (room.gameOver && room.rematchReady) {
+    room.rematchReady.delete(socket.id);
+    const connectedHumans = room.players.filter(p => !p.isBot && !p.disconnected);
+    const readyHumans = connectedHumans.filter(p => room.rematchReady.has(p.id));
+    io.in(roomCode).emit('rematchUpdate', {
+      readyCount: readyHumans.length,
+      neededCount: connectedHumans.length,
+      readyNames: readyHumans.map(p => p.name)
+    });
+    if (connectedHumans.length > 0 && readyHumans.length >= connectedHumans.length) {
+      startNewMatch(room);
     }
   } else if (!room.gameStarted) {
     io.in(roomCode).emit('playerJoined', { players: sanitizePlayers(room.players) });
@@ -859,7 +888,8 @@ function handleLeaveSocket(socket, isExplicitLeave = false) {
 
 io.on('connection', (socket) => {
 
-  socket.on('createRoom', ({ playerName, persistentId, avatar }) => {
+  socket.on('createRoom', (payload = {}) => {
+    const { playerName, persistentId, avatar } = payload || {};
     if (socket.roomCode) handleLeaveSocket(socket, true);
 
     const name = (playerName || 'Player 1').trim().slice(0, 15) || 'Player 1';
@@ -886,6 +916,7 @@ io.on('connection', (socket) => {
       consecutiveSixes: 0,
       gameStarted: false,
       gameOver: false,
+      isAnimatingMove: false,
       winners: [],
       turnTimer: null,
       turnTimerPhase: null,
@@ -913,8 +944,9 @@ io.on('connection', (socket) => {
     });
   });
 
-  socket.on('joinRoom', ({ roomCode, playerName, persistentId, avatar, autoRejoin }) => {
-    const code = (roomCode || '').trim();
+  socket.on('joinRoom', (payload = {}) => {
+    const { roomCode, playerName, persistentId, avatar, autoRejoin } = payload || {};
+    const code = String(roomCode || '').trim();
     const room = rooms.get(code);
 
     if (!room) {
@@ -926,17 +958,23 @@ io.on('connection', (socket) => {
       return;
     }
 
-    const name = (playerName || `Player ${room.players.length + 1}`).trim().slice(0, 15) || `Player ${room.players.length + 1}`;
+    const name = String(playerName || `Player ${room.players.length + 1}`).trim().slice(0, 15) || `Player ${room.players.length + 1}`;
     const pid = persistentId || `usr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
-    // Reconnection check: match same persistentId (even if old socket hasn't timed out yet!)
-    // OR match a disconnected player with the same name
-    const existingPlayer = room.players.find(p =>
-      !p.isBot && (
-        (p.persistentId && p.persistentId === pid) ||
-        (p.disconnected && p.name.toLowerCase() === name.toLowerCase())
-      )
-    );
+    // Two-pass reconnection matcher:
+    // 1) Always prefer a DISCONNECTED seat first (exact pid+name, then pid, then name)
+    // 2) Only take over a still-connected seat when autoRejoin or its socket is dead,
+    //    AND prefer matching name so two tabs on the same PC never steal each other's seat!
+    const lowerName = name.toLowerCase();
+    const existingPlayer =
+      room.players.find(p => !p.isBot && p.disconnected && p.persistentId === pid && p.name.toLowerCase() === lowerName) ||
+      room.players.find(p => !p.isBot && p.disconnected && p.persistentId === pid) ||
+      room.players.find(p => !p.isBot && p.disconnected && p.name.toLowerCase() === lowerName) ||
+      room.players.find(p => {
+        if (p.isBot || !p.persistentId || p.persistentId !== pid) return false;
+        const oldSockAlive = Boolean(io.sockets.sockets.get(p.id)?.connected);
+        return (!oldSockAlive) || (autoRejoin && p.name.toLowerCase() === lowerName);
+      });
 
     if (existingPlayer) {
       if (room.cleanupTimer) {
@@ -964,6 +1002,7 @@ io.on('connection', (socket) => {
         players: sanitizePlayers(room.players),
         fastMode: room.fastMode,
         teamMode: room.teamMode,
+        gameStarted: room.gameStarted,
         reconnected: true
       });
 
@@ -989,21 +1028,27 @@ io.on('connection', (socket) => {
         players: sanitizePlayers(room.players)
       });
 
-      if (room.gameStarted && !room.gameOver && room.players[room.currentPlayerIndex]?.id === socket.id) {
-        const ctrlColor = getControlledColor(room, existingPlayer.color);
-        if (room.diceRolled && room.diceValue) {
-          const validMoves = getValidMoves(room, ctrlColor, room.diceValue);
-          if (validMoves.length > 0) {
-            const isAuto = areMovesEquivalent(room.tokens[ctrlColor] || [], validMoves);
-            socket.emit('validMoves', {
-              moves: isAuto ? [validMoves[0]] : validMoves,
-              autoMove: isAuto,
-              controlledColor: ctrlColor
-            });
+      if (room.gameStarted && !room.gameOver) {
+        const activeTurnPlayer = room.players[room.currentPlayerIndex];
+        if (activeTurnPlayer?.id === socket.id) {
+          const ctrlColor = getControlledColor(room, existingPlayer.color);
+          if (room.diceRolled && room.diceValue) {
+            const validMoves = getValidMoves(room, ctrlColor, room.diceValue);
+            if (validMoves.length > 0) {
+              const isAuto = areMovesEquivalent(room.tokens[ctrlColor] || [], validMoves);
+              socket.emit('validMoves', {
+                moves: isAuto ? [validMoves[0]] : validMoves,
+                autoMove: isAuto,
+                controlledColor: ctrlColor
+              });
+            }
+            startTurnTimer(room, 'move', TURN_TIMEOUT_SECONDS);
+          } else if (!room.isAnimatingMove) {
+            startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
           }
-          startTurnTimer(room, 'move', TURN_TIMEOUT_SECONDS);
-        } else {
-          startTurnTimer(room, 'roll', TURN_TIMEOUT_SECONDS);
+        } else if (!room.turnTimer && !room.pendingActionTimer && !room.isAnimatingMove) {
+          // Resume game if it was paused because all humans were away
+          startTurnTimer(room, room.diceRolled ? 'move' : 'roll', TURN_TIMEOUT_SECONDS);
         }
       }
       return;
@@ -1053,7 +1098,8 @@ io.on('connection', (socket) => {
     io.in(code).emit('playerJoined', { players: sanitizePlayers(room.players) });
   });
 
-  socket.on('updateRoomSettings', ({ fastMode, teamMode }) => {
+  socket.on('updateRoomSettings', (payload = {}) => {
+    const { fastMode, teamMode } = payload || {};
     const room = rooms.get(socket.roomCode);
     if (!room || room.hostId !== socket.id || room.gameStarted) return;
     if (typeof fastMode === 'boolean') room.fastMode = fastMode;
@@ -1139,15 +1185,16 @@ io.on('connection', (socket) => {
 
   socket.on('rollDice', () => {
     const room = rooms.get(socket.roomCode);
-    if (!room || !room.gameStarted || room.gameOver) return;
+    if (!room || !room.gameStarted || room.gameOver || room.isAnimatingMove) return;
 
     const currentPlayer = room.players[room.currentPlayerIndex];
-    if (!currentPlayer || currentPlayer.id !== socket.id) {
+    if (!currentPlayer) return;
+    if (currentPlayer.id !== socket.id) {
       // Self-heal client turn state instead of leaving die stuck
       socket.emit('turnChanged', {
         currentPlayerIndex: room.currentPlayerIndex,
         currentPlayer: sanitizePlayer(currentPlayer),
-        controlledColor: currentPlayer ? getControlledColor(room, currentPlayer.color) : 'red'
+        controlledColor: getControlledColor(room, currentPlayer.color)
       });
       return;
     }
@@ -1200,9 +1247,10 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('moveToken', ({ tokenIndex }) => {
+  socket.on('moveToken', (payload = {}) => {
+    const { tokenIndex } = payload || {};
     const room = rooms.get(socket.roomCode);
-    if (!room || !room.gameStarted || room.gameOver) return;
+    if (!room || !room.gameStarted || room.gameOver || room.isAnimatingMove) return;
 
     const currentPlayer = room.players[room.currentPlayerIndex];
     if (!currentPlayer || currentPlayer.id !== socket.id) return;
@@ -1211,7 +1259,8 @@ io.on('connection', (socket) => {
     handleMoveToken(room, currentPlayer, tokenIndex);
   });
 
-  socket.on('chatMessage', ({ message }) => {
+  socket.on('chatMessage', (payload = {}) => {
+    const { message } = payload || {};
     const room = rooms.get(socket.roomCode);
     if (!room) return;
     const player = room.players.find(p => p.id === socket.id);
