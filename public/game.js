@@ -275,12 +275,109 @@ function toggleSound() {
   if (soundEnabled) playSound('pop');
 }
 
+// ─── Theme System (ready for future unlockable cosmetics) ──
+const THEMES = {
+  classic: {
+    name: 'Classic',
+    metaBg: '#f3f6fb',
+    boardBg: '#ffffff',
+    plateBg: '#ffffff',
+    tileBg: '#ffffff',
+    safeTileBg: '#f8fafc',
+    tileStroke: '#e2e8f0',
+    outerStroke: '#e2e8f0',
+    centerBg: '#ffffff',
+    centerStroke: 'rgba(15, 23, 42, 0.1)',
+    starColor: '#94a3b8',
+    dockInner: 'rgba(255, 255, 255, 0.7)'
+  },
+  wood: {
+    name: 'Warm Wood',
+    metaBg: '#f4ece0',
+    boardBg: '#f8efe2',
+    plateBg: '#fffaf2',
+    tileBg: '#fdf6ec',
+    safeTileBg: '#f3e5d0',
+    tileStroke: '#dfd0bc',
+    outerStroke: '#bfa07a',
+    centerBg: '#fffaf2',
+    centerStroke: 'rgba(92, 61, 30, 0.18)',
+    starColor: '#a67c52',
+    dockInner: 'rgba(255, 250, 242, 0.78)'
+  },
+  midnight: {
+    name: 'Midnight',
+    metaBg: '#0f172a',
+    boardBg: '#1e293b',
+    plateBg: '#0f172a',
+    tileBg: '#1e293b',
+    safeTileBg: '#273449',
+    tileStroke: '#334155',
+    outerStroke: '#475569',
+    centerBg: '#0f172a',
+    centerStroke: 'rgba(255, 255, 255, 0.16)',
+    starColor: '#94a3b8',
+    dockInner: 'rgba(15, 23, 42, 0.55)'
+  },
+  mint: {
+    name: 'Mint',
+    metaBg: '#ecfdf5',
+    boardBg: '#f4fdf9',
+    plateBg: '#ffffff',
+    tileBg: '#ffffff',
+    safeTileBg: '#e6f9f0',
+    tileStroke: '#cceee0',
+    outerStroke: '#86efac',
+    centerBg: '#ffffff',
+    centerStroke: 'rgba(6, 95, 70, 0.14)',
+    starColor: '#34d399',
+    dockInner: 'rgba(255, 255, 255, 0.75)'
+  }
+};
+
+let currentTheme = 'classic';
+
+function setTheme(themeId, persist = true) {
+  if (!THEMES[themeId]) themeId = 'classic';
+  currentTheme = themeId;
+  document.documentElement.setAttribute('data-theme', themeId);
+  const meta = document.getElementById('metaThemeColor');
+  if (meta) meta.setAttribute('content', THEMES[themeId].metaBg);
+
+  document.querySelectorAll('.theme-option').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-theme') === themeId);
+  });
+
+  if (persist) {
+    try { localStorage.setItem(STORAGE_KEYS.theme, themeId); } catch (e) {}
+    hapticEvent('tap');
+    playSound('pop');
+    closeThemeMenu();
+  }
+}
+
+function toggleThemeMenu() {
+  const pop = document.getElementById('themePopover');
+  const btn = document.getElementById('themeToggleBtn');
+  if (!pop) return;
+  const open = pop.classList.toggle('open');
+  if (btn) btn.setAttribute('aria-expanded', String(open));
+}
+
+function closeThemeMenu() {
+  const pop = document.getElementById('themePopover');
+  const btn = document.getElementById('themeToggleBtn');
+  if (pop) pop.classList.remove('open');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
 // ─── Local Player Preferences (no backend DB needed) ─────────
 const STORAGE_KEYS = {
   id: 'ludo_player_id',
   name: 'ludo_player_name',
   avatar: 'ludo_player_avatar',
-  activeRoom: 'ludo_active_room'
+  activeRoom: 'ludo_active_room',
+  theme: 'ludo_theme'
 };
 
 function saveActiveRoom(code) {
@@ -336,6 +433,9 @@ function loadLocalPrefs() {
   document.querySelectorAll('.avatar-opt').forEach(btn => {
     btn.classList.toggle('active', btn.getAttribute('data-avatar') === localPlayer.avatar);
   });
+
+  const savedTheme = localStorage.getItem(STORAGE_KEYS.theme) || 'classic';
+  setTheme(savedTheme, false);
 }
 
 function selectAvatar(emoji) {
@@ -1229,7 +1329,8 @@ function updateTurnUI() {
     } else {
       turnText.textContent = matePlayer ? `${cur.name} (${matePlayer.name})` : `${cur.name}'s Turn`;
     }
-    turnText.style.color = isMyTurn ? clr.dark : '#0f172a';
+    const isDarkTheme = currentTheme === 'midnight';
+    turnText.style.color = isMyTurn ? (isDarkTheme ? clr.bright : clr.dark) : (isDarkTheme ? '#f1f5f9' : '#0f172a');
   }
 
   if (die) {
@@ -1718,7 +1819,8 @@ function updateAndDrawCapturedFlights(now) {
 
 // ─── Board Drawing ──────────────────────────────────────────
 function drawBoard() {
-  ctx.fillStyle = '#ffffff';
+  const th = THEMES[currentTheme] || THEMES.classic;
+  ctx.fillStyle = th.boardBg;
   ctx.fillRect(0, 0, boardPx, boardPx);
 
   drawPlayerBase(0, 0, 6, 6, 'red');
@@ -1738,7 +1840,7 @@ function drawBoard() {
   drawCenterTriangles();
 
   // Crisp subtle outer border
-  ctx.strokeStyle = '#e2e8f0';
+  ctx.strokeStyle = th.outerStroke;
   ctx.lineWidth = 2;
   ctx.strokeRect(1, 1, boardPx - 2, boardPx - 2);
 }
@@ -1747,16 +1849,17 @@ function drawPlayerBase(col, row, w, h, clr) {
   const cs = cellSize;
   const x = col * cs, y = row * cs, bw = w * cs, bh = h * cs;
   const ci = COLORS[clr];
+  const th = THEMES[currentTheme] || THEMES.classic;
 
   ctx.fillStyle = ci.hex;
   ctx.fillRect(x, y, bw, bh);
 
-  // Clean white rounded inner tray
+  // Clean themed rounded inner tray
   const pad = cs * 0.88;
   const plateX = x + pad, plateY = y + pad;
   const plateW = bw - pad * 2, plateH = bh - pad * 2;
   ctx.save();
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = th.plateBg;
   ctx.beginPath();
   roundRectPath(plateX, plateY, plateW, plateH, 20);
   ctx.fill();
@@ -1770,16 +1873,16 @@ function drawPlayerBase(col, row, w, h, clr) {
 
     ctx.beginPath();
     ctx.arc(bx, by, rad, 0, Math.PI * 2);
-    ctx.fillStyle = ci.soft;
+    ctx.fillStyle = currentTheme === 'midnight' ? ci.hex + '26' : ci.soft;
     ctx.fill();
-    ctx.strokeStyle = ci.border;
+    ctx.strokeStyle = currentTheme === 'midnight' ? ci.hex + '88' : ci.border;
     ctx.lineWidth = 2;
     ctx.stroke();
 
     // Subtle inner bevel ring for recessed tray feel
     ctx.beginPath();
     ctx.arc(bx, by, rad * 0.72, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+    ctx.fillStyle = th.dockInner;
     ctx.fill();
     ctx.strokeStyle = ci.hex + '28';
     ctx.lineWidth = 1.2;
@@ -1847,17 +1950,18 @@ function drawTrackTile(col, row, idx) {
   const x = col * cs, y = row * cs;
   const isSafe = SAFE_POSITIONS.includes(idx);
   const startColor = START_TILE_COLOR[idx];
+  const th = THEMES[currentTheme] || THEMES.classic;
 
   if (startColor) {
-    ctx.fillStyle = COLORS[startColor].light;
+    ctx.fillStyle = currentTheme === 'midnight' ? COLORS[startColor].hex + '40' : COLORS[startColor].light;
   } else if (isSafe) {
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = th.safeTileBg;
   } else {
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = th.tileBg;
   }
   ctx.fillRect(x, y, cs, cs);
 
-  ctx.strokeStyle = '#e2e8f0';
+  ctx.strokeStyle = th.tileStroke;
   ctx.lineWidth = 1;
   ctx.strokeRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
 
@@ -1865,7 +1969,7 @@ function drawTrackTile(col, row, idx) {
     ctx.save();
     ctx.translate(x + cs / 2, y + cs / 2);
     ctx.rotate(-currentRotationAngle);
-    const starColor = startColor ? COLORS[startColor].hex : '#94a3b8';
+    const starColor = startColor ? COLORS[startColor].hex : th.starColor;
     drawStar(0, 0, 5, cs * 0.27, cs * 0.12, starColor);
     ctx.restore();
   }
@@ -1907,11 +2011,12 @@ function drawCenterTriangles() {
   });
 
   // Clean center finish emblem
+  const th = THEMES[currentTheme] || THEMES.classic;
   ctx.beginPath();
   ctx.arc(cx, cy, cs * 0.48, 0, Math.PI * 2);
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = th.centerBg;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.1)';
+  ctx.strokeStyle = th.centerStroke;
   ctx.lineWidth = 2;
   ctx.stroke();
 
@@ -2375,4 +2480,10 @@ window.addEventListener('DOMContentLoaded', () => {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   }
+
+  // Close theme picker when clicking outside
+  document.addEventListener('click', (e) => {
+    const wrap = document.getElementById('themePickerWrap');
+    if (wrap && !wrap.contains(e.target)) closeThemeMenu();
+  });
 });
