@@ -1093,6 +1093,12 @@ html[data-theme="mint"] {
   max-width: min(640px, calc(100dvh - 135px));
   aspect-ratio: 1;
   background: var(--board-frame-bg);
+  border-radius: 22px;
+  padding: 6px;
+  box-shadow: var(--shadow-lg), 0 0 0 1px rgba(15, 23, 42, 0.06);
+  position: relative;
+  overflow: hidden;
+}
 
 .board-frame.board-shake {
   animation: boardShake 0.34s cubic-bezier(0.36, 0.07, 0.19, 0.97);
